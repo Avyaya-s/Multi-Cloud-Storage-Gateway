@@ -271,6 +271,18 @@ what we learned. Add an entry whenever something breaks, surprises us, or forces
   can differ by 10x on the same connection; test both directions.
 - Status: fixed (scaling the timeout with shard size would be better still)
 
+## P23. Size-adaptive segments: our first plan was backwards for small files  (2026-12-03)
+- Plan: "~1 MB segments for small files, 4 MB medium, 16 MB large".
+- Mistake caught before coding: a file under 4 MB is already ONE segment (6 requests). Cutting a
+  2 MB file into 1 MB segments doubles that to 12 requests, and on real clouds each request is
+  billed and costs ~150-300 ms. Smaller segments only buy less memory, a faster first byte and
+  a smaller repair unit, none of which matter for small files.
+- Built instead: 4 MiB by default, 16 MiB above 64 MiB (a 1 GiB file: 384 shard requests
+  instead of 1536). Capped at 16 MiB: bigger shards take longer per request on a slow uplink
+  (P22) and the segment is held in memory while encrypted and coded.
+- Lesson: count the real cost unit (requests, not bytes) before "optimising".
+- Status: done; to be measured (1 vs 4 vs 16 MiB) in the evaluation
+
 ## P10. Small tooling surprises  (Phases 1-2)
 - `python-dotenv` crashed (`AssertionError` in `find_dotenv`) when a script was fed through stdin:
   load `.env` from an explicit path instead of searching for it.

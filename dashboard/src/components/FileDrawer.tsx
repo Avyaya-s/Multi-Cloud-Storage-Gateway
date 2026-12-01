@@ -87,7 +87,9 @@ export function FileDrawer({ file, providers, onClose, onDeleted }: Props) {
         <section className="drawer-section">
           <div className="section-title">
             <h3>Stripe map</h3>
-            <span className="quiet small">{file.segment_count ?? 0} segments × 6 shards</span>
+            <span className="quiet small" title="Segment size adapts to the file: 16 MB pieces above 64 MB, else 4 MB">
+              {file.segment_count ?? 0} × {formatBytes(file.segment_size)} segments · 6 shards each
+            </span>
           </div>
           <StripeMap placement={placement} providers={providers} />
           <StripeLegend providers={providers} />

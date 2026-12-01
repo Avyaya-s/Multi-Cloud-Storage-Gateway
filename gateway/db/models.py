@@ -83,6 +83,9 @@ class File(Base):
     wrapped_dek: Mapped[bytes] = mapped_column(LargeBinary)
     nonce_prefix: Mapped[bytes] = mapped_column(LargeBinary)
     segment_count: Mapped[int | None] = mapped_column(Integer)
+    # Plaintext bytes per segment chosen at upload (size-adaptive); NULL in old rows = 4 MiB.
+    # Downloads do not need it (each segment row stores its own length); it is informational.
+    segment_size: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[FileStatus] = mapped_column(Enum(FileStatus, native_enum=False), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

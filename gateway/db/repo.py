@@ -39,11 +39,13 @@ def _file_columns(conn: Connection) -> set[str]:
     return {c["name"] for c in inspect(conn).get_columns("files")}
 
 
-def _add_name_ct_column(conn: Connection) -> None:
-    """create_all() never alters an existing table: add the new column to old databases."""
-    if "name_ct" not in _file_columns(conn):
-        blob = "BYTEA" if conn.dialect.name == "postgresql" else "BLOB"
-        conn.execute(text(f"ALTER TABLE files ADD COLUMN name_ct {blob}"))
+def _add_new_file_columns(conn: Connection) -> None:
+    """create_all() never alters an existing table: add newer columns to old databases."""
+    existing = _file_columns(conn)
+    blob = "BYTEA" if conn.dialect.name == "postgresql" else "BLOB"
+    for column, sql_type in (("name_ct", blob), ("segment_size", "INTEGER")):
+        if column not in existing:
+            conn.execute(text(f"ALTER TABLE files ADD COLUMN {column} {sql_type}"))
 
 
 def make_engine(url: str) -> AsyncEngine:
@@ -61,7 +63,7 @@ class Repo:
     async def create_schema(self) -> None:
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            await conn.run_sync(_add_name_ct_column)
+            await conn.run_sync(_add_new_file_columns)
 
     # --- migration: plaintext files.name -> encrypted files.name_ct ----------------------
 
@@ -106,12 +108,14 @@ class Repo:
     # --- upload (write-ahead) ------------------------------------------------------
 
     async def create_file(
-        self, file_id: uuid.UUID, name_ct: bytes, policy: str, wrapped_dek: bytes, nonce_prefix: bytes
+        self, file_id: uuid.UUID, name_ct: bytes, policy: str, wrapped_dek: bytes, nonce_prefix: bytes,
+        segment_size: int | None = None,
     ) -> None:
         async with self.session() as s, s.begin():
             s.add(
                 File(
                     id=file_id, name_ct=name_ct, policy=policy, wrapped_dek=wrapped_dek,
+                    segment_size=segment_size,
                     nonce_prefix=nonce_prefix, status=FileStatus.PENDING,
                 )
             )

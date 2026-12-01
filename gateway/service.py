@@ -14,7 +14,7 @@ from typing import BinaryIO
 from cryptography.exceptions import InvalidTag
 
 from gateway.core import crypto, erasure, pipeline
-from gateway.core.chunker import SEGMENT_SIZE, iter_segments
+from gateway.core.chunker import choose_segment_size, iter_segments
 from gateway.core.pipeline import EncodedSegment, FileContext
 from gateway.db.models import File, FileStatus, KekMeta
 from gateway.db.repo import Repo, StoredSegment
@@ -75,7 +75,7 @@ class FileService:
         registry: ProviderRegistry,
         placer: Placer,
         kek: bytes,
-        segment_size: int = SEGMENT_SIZE,
+        segment_size: int | None = None,  # None = size-adaptive; a number forces it (tests, benchmarks)
         k: int = erasure.K,
         m: int = erasure.M,
         latency_aware: bool = True,
@@ -122,18 +122,25 @@ class FileService:
         """Shards per segment that must be in India for a stored policy name."""
         return residency.min_in_shards(residency.parse(policy), self.k, self.m)
 
-    async def upload(self, name: str, stream: BinaryIO, policy: str = "any") -> File:
-        """Raise PolicyError (before storing anything) for an unknown or impossible policy."""
+    async def upload(
+        self, name: str, stream: BinaryIO, policy: str = "any", size_hint: int | None = None
+    ) -> File:
+        """Raise PolicyError (before storing anything) for an unknown or impossible policy.
+
+        `size_hint` (the upload's size, if the client sent it) picks the segment size; a wrong
+        hint only affects efficiency, never correctness (each segment records its own length).
+        """
         pol = residency.parse(policy)
         residency.check_feasible(pol, len(self.in_providers), self.placer.cap, self.k, self.m)
         min_in = residency.min_in_shards(pol, self.k, self.m)
+        seg_size = self.segment_size or choose_segment_size(size_hint)
         ctx = FileContext.new()
         await self.repo.create_file(
             ctx.file_id, crypto.encrypt_name(self._name_key, ctx.file_id, name), pol.value,
-            crypto.wrap_dek(self._kek, ctx.dek), ctx.nonce_prefix,
+            crypto.wrap_dek(self._kek, ctx.dek), ctx.nonce_prefix, seg_size,
         )
         mac = crypto.new_content_hmac(self._hmac_key)
-        segments = iter_segments(stream, self.segment_size)
+        segments = iter_segments(stream, seg_size)
 
         def next_encoded() -> EncodedSegment | None:  # CPU + file I/O: runs in a thread
             seg = next(segments, None)

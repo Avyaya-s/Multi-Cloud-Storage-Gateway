@@ -34,7 +34,11 @@ bench/
 ```
 
 ## Core design (do not change without discussion)
-- Files are split into fixed 4 MB segments; never load a whole file into memory.
+- Files are split into segments; never load a whole file into memory. Size-adaptive
+  (chunker.choose_segment_size, approved 2026-12-03): 4 MiB, or 16 MiB for files > 64 MiB
+  (4x fewer requests on per-request-billed clouds); chosen from the upload's size hint and
+  stored in `files.segment_size` (old rows NULL = 4 MiB). Downloads don't need it: each segment
+  row stores its own length. FIXED_SEGMENT_MB=1/4/16 forces a size for benchmarks.
 - Envelope encryption:
   - Random 256-bit DEK per file; random 4-byte nonce prefix per file.
   - Each segment: AES-256-GCM, nonce = prefix (4 B) + seg_index (8 B big-endian).

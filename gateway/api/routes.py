@@ -21,6 +21,7 @@ from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from gateway.core.chunker import SEGMENT_SIZE
 from gateway.db.models import File
 from gateway.db.repo import Repo, make_engine
 from gateway.placement.placer import Placer
@@ -47,13 +48,15 @@ class FileOut(BaseModel):
     policy: str
     status: str
     segment_count: int | None
+    segment_size: int  # bytes per segment (size-adaptive)
     created_at: datetime
 
     @classmethod
     def of(cls, f: File, name: str) -> FileOut:
         return cls(
             id=f.id, name=name, size=f.size, policy=f.policy, status=f.status.value,
-            segment_count=f.segment_count, created_at=f.created_at,
+            segment_count=f.segment_count, segment_size=f.segment_size or SEGMENT_SIZE,
+            created_at=f.created_at,
         )
 
 
@@ -164,7 +167,10 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
         kek = await unlock_kek(repo, cfg.admin_passphrase, cfg.kdf)
         await reg.open_all()
         placer = Placer(reg)
-        app.state.service = FileService(repo, reg, placer, kek, latency_aware=cfg.latency_aware_reads)
+        app.state.service = FileService(
+            repo, reg, placer, kek, latency_aware=cfg.latency_aware_reads,
+            segment_size=cfg.fixed_segment_mb * 1024 * 1024 or None,
+        )
         await app.state.service.migrate_plaintext_names()
         app.state.scrubber = Scrubber(repo, reg, placer)
         app.state.gc = GarbageCollector(repo, reg, placer)
@@ -185,7 +191,7 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
     async def upload(file: UploadFile, policy: str = Form("any")) -> FileOut:
         """policy: any | recoverable_in_india | india_only (aliases: standard, sensitive)."""
         try:
-            stored = await svc().upload(file.filename or "unnamed", file.file, policy)
+            stored = await svc().upload(file.filename or "unnamed", file.file, policy, size_hint=file.size)
         except PolicyError as err:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
         except UploadFailedError as err:

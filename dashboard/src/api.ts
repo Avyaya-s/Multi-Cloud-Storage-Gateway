@@ -10,6 +10,7 @@ export interface FileInfo {
   policy: string;
   status: FileStatus;
   segment_count: number | null;
+  segment_size: number;
   created_at: string;
 }
 
