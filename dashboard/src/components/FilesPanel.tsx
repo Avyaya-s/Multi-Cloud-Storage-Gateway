@@ -56,7 +56,7 @@ export function FilesPanel({ files, selectedId, onSelect, onUploaded }: Props) {
 function UploadBox({ onUploaded }: { onUploaded: (f: FileInfo) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [policy, setPolicy] = useState("standard");
+  const [policy, setPolicy] = useState("any");
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -111,8 +111,9 @@ function UploadBox({ onUploaded }: { onUploaded: (f: FileInfo) => void }) {
         <label className="policy">
           Policy
           <select value={policy} onChange={(e) => setPolicy(e.target.value)} disabled={busy}>
-            <option value="standard">standard</option>
-            <option value="sensitive">sensitive</option>
+            <option value="any">any cloud</option>
+            <option value="recoverable_in_india">recoverable in India (≥4 of 6 shards)</option>
+            <option value="india_only">India only (all shards)</option>
           </select>
         </label>
         <button type="button" onClick={upload} disabled={!file || busy}>

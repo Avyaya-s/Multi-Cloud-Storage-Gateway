@@ -77,9 +77,13 @@ bench/
   POST /admin/gc?sweep=.
 - Hedged reads are NOT core: optional setting HEDGED_READS (default false), added later
   for benchmarking.
-- Extension (only after core works): residency policies (india_only,
-  recoverable_in_india, any), provider health scoring (EWMA + circuit breaker),
-  rebalancer with hysteresis.
+- Residency policies (gateway/placement/policy.py), stored per file in `files.policy`:
+  any (alias standard), recoverable_in_india (alias sensitive): >= k shards per segment on
+  jurisdiction-IN providers, india_only: all k+m. plan() fills the India quota first (so the
+  low-index data shards are Indian), then round-robin. Re-route/repair may only go abroad while
+  the quota is met. Impossible policies (india_only needs 3 IN providers) -> PolicyError,
+  HTTP 400, before anything is stored.
+- Extension (not built yet): provider health scoring (EWMA + circuit breaker), rebalancer.
 
 ## Rules
 - Never write custom crypto; use the `cryptography` library primitives only.

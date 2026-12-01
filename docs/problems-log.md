@@ -229,6 +229,20 @@ what we learned. Add an entry whenever something breaks, surprises us, or forces
 - Lesson: "encrypted" must be checked for every place data lands, including metadata.
 - Status: fixed (names); sizes are a documented limitation
 
+## P20. India-residency policy: two surprises while building it  (2026-12-02)
+- Round-robin is worse than expected: with 2 Indian + 2 foreign providers, plain placement left
+  as few as **2 of 6** shards in India for some segments (our test first assumed 3), so those
+  segments could not be rebuilt from India at all. Hence placement fills the India quota first.
+- Our first re-route rule was too strict: a failed Indian shard could only move to another Indian
+  provider, even when India already held its 4. An upload rolled back that could have succeeded.
+  Correct rule: while fewer than the quota are stored in India, re-route only to India;
+  afterwards anywhere. Same rule for scrubber repairs; a test proves that without it a repair
+  moves the shard abroad.
+- Real-cloud result: a recoverable_in_india file (2 shards each on local MinIO, Azure India, R2)
+  downloaded byte-identical in 1.0 s with R2 refusing our credentials. india_only is refused
+  with HTTP 400 because only 2 Indian providers exist (it needs 3).
+- Status: done
+
 ## P10. Small tooling surprises  (Phases 1-2)
 - `python-dotenv` crashed (`AssertionError` in `find_dotenv`) when a script was fed through stdin:
   load `.env` from an explicit path instead of searching for it.

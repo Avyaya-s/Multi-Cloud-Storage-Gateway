@@ -21,7 +21,7 @@ async def test_endpoints_end_to_end(tmp_path: Path) -> None:
             r = await c.post("/files", files={"file": ("résumé.pdf", data)}, data={"policy": "sensitive"})
             assert r.status_code == 201, r.text
             meta = r.json()
-            assert meta["status"] == "ACTIVE" and meta["segment_count"] == 2 and meta["policy"] == "sensitive"
+            assert meta["status"] == "ACTIVE" and meta["segment_count"] == 2 and meta["policy"] == "recoverable_in_india"
             fid = meta["id"]
 
             assert [f["id"] for f in (await c.get("/files")).json()] == [fid]

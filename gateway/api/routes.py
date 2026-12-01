@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from gateway.db.models import File
 from gateway.db.repo import Repo, make_engine
 from gateway.placement.placer import Placer
+from gateway.placement.policy import PolicyError
 from gateway.providers.registry import ProviderRegistry
 from gateway.service import (
     FileNotAvailableError,
@@ -180,9 +181,12 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
         return app.state.service
 
     @app.post("/files", status_code=status.HTTP_201_CREATED, response_model=FileOut)
-    async def upload(file: UploadFile, policy: str = Form("standard")) -> FileOut:
+    async def upload(file: UploadFile, policy: str = Form("any")) -> FileOut:
+        """policy: any | recoverable_in_india | india_only (aliases: standard, sensitive)."""
         try:
             stored = await svc().upload(file.filename or "unnamed", file.file, policy)
+        except PolicyError as err:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
         except UploadFailedError as err:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(err)) from err
         return FileOut.of(stored, svc().name_of(stored))

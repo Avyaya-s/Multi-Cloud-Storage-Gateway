@@ -12,11 +12,12 @@ import asyncio
 import enum
 import logging
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from gateway.core import erasure
 from gateway.core.pipeline import EncodedSegment, EncodedShard
+from gateway.placement.policy import PolicyError
 from gateway.providers.base import StorageProvider
 
 log = logging.getLogger(__name__)
@@ -48,25 +49,46 @@ class SegmentPlacement:
     reroutes: tuple[Reroute, ...]
 
 
-def plan(n_shards: int, providers: Sequence[str], cap: int = erasure.M, offset: int = 0) -> list[str | None]:
+def _round_robin(order: Sequence[str], cap: int, counts: Counter[str], wanted: int) -> list[str]:
+    """Up to `wanted` providers, one per provider per round, never exceeding `cap` each."""
+    out: list[str] = []
+    while len(out) < wanted:
+        progressed = False
+        for p in order:
+            if len(out) == wanted:
+                break
+            if counts[p] < cap:
+                counts[p] += 1
+                out.append(p)
+                progressed = True
+        if not progressed:
+            break
+    return out
+
+
+def plan(
+    n_shards: int,
+    providers: Sequence[str],
+    cap: int = erasure.M,
+    offset: int = 0,
+    in_providers: Collection[str] = (),
+    min_in: int = 0,
+) -> list[str | None]:
     """Round-robin shards over providers (rotated by `offset`), never exceeding `cap` each.
 
-    Shards that cannot be placed under the cap get None.
+    With a residency policy, the first `min_in` shards go to providers in `in_providers`
+    (raises PolicyError if they cannot hold that many). Unplaceable shards get None.
     """
     if not providers:
         return [None] * n_shards
     start = offset % len(providers)
     order = list(providers[start:]) + list(providers[:start])
     counts: Counter[str] = Counter()
-    assignment: list[str | None] = []
-    for i in range(n_shards):
-        target = order[i % len(order)]
-        if counts[target] < cap:
-            counts[target] += 1
-            assignment.append(target)
-        else:
-            assignment.append(None)
-    return assignment
+    targets = _round_robin([p for p in order if p in in_providers], cap, counts, min_in) if min_in else []
+    if len(targets) < min_in:
+        raise PolicyError(f"only {len(targets)} of {min_in} required shards fit on Indian providers")
+    targets += _round_robin(order, cap, counts, n_shards - len(targets))
+    return targets + [None] * (n_shards - len(targets))
 
 
 def segment_ok(stored: int, k: int = erasure.K) -> bool:
@@ -120,8 +142,14 @@ class Placer:
         assignment: Sequence[str | None],
         providers: Sequence[str],
         on_reroute: RerouteHook | None = None,
+        in_providers: Collection[str] = (),
+        min_in: int = 0,
     ) -> SegmentPlacement:
-        """Upload a segment's shards per `assignment`, re-routing failures within the cap."""
+        """Upload a segment's shards per `assignment`, re-routing failures within the cap.
+
+        Under a residency policy, while fewer than `min_in` stored shards are in India, a failed
+        shard may only be re-routed to an Indian provider; once the quota is met, anywhere.
+        """
         planned = [(sh, p) for sh, p in zip(seg.shards, assignment) if p is not None]
         results = await asyncio.gather(*(self._put(p, sh) for sh, p in planned))
 
@@ -139,7 +167,9 @@ class Placer:
 
         reroutes: list[Reroute] = []
         for shard, original in sorted(pending, key=lambda t: t[0].index):
-            target = await self._reroute(shard, providers, stored, failed, on_reroute)
+            in_stored = sum(p in in_providers for p in stored.values())
+            allowed = [p for p in providers if p in in_providers] if in_stored < min_in else providers
+            target = await self._reroute(shard, allowed, stored, failed, on_reroute)
             if target is not None:
                 stored[shard.index] = target
                 reroutes.append(Reroute(shard.index, original, target))

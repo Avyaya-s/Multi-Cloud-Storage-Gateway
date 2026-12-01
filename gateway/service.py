@@ -18,6 +18,7 @@ from gateway.core.pipeline import EncodedSegment, FileContext
 from gateway.db.models import File, FileStatus, KekMeta
 from gateway.db.repo import Repo, StoredSegment
 from gateway.placement import placer as placement
+from gateway.placement import policy as residency
 from gateway.placement.placer import Outcome, Placer
 from gateway.providers.registry import ProviderRegistry
 
@@ -108,10 +109,22 @@ class FileService:
 
     # --- upload ---------------------------------------------------------------
 
-    async def upload(self, name: str, stream: BinaryIO, policy: str = "standard") -> File:
+    @property
+    def in_providers(self) -> set[str]:
+        return {name for name, p in self.registry.items() if p.jurisdiction == residency.INDIA}
+
+    def min_in(self, policy: str) -> int:
+        """Shards per segment that must be in India for a stored policy name."""
+        return residency.min_in_shards(residency.parse(policy), self.k, self.m)
+
+    async def upload(self, name: str, stream: BinaryIO, policy: str = "any") -> File:
+        """Raise PolicyError (before storing anything) for an unknown or impossible policy."""
+        pol = residency.parse(policy)
+        residency.check_feasible(pol, len(self.in_providers), self.placer.cap, self.k, self.m)
+        min_in = residency.min_in_shards(pol, self.k, self.m)
         ctx = FileContext.new()
         await self.repo.create_file(
-            ctx.file_id, crypto.encrypt_name(self._name_key, ctx.file_id, name), policy,
+            ctx.file_id, crypto.encrypt_name(self._name_key, ctx.file_id, name), pol.value,
             crypto.wrap_dek(self._kek, ctx.dek), ctx.nonce_prefix,
         )
         mac = crypto.new_content_hmac(self._hmac_key)
@@ -128,7 +141,7 @@ class FileService:
         bad_providers: set[str] = set()
         try:
             while (enc := await asyncio.to_thread(next_encoded)) is not None:
-                await self._upload_segment(ctx.file_id, enc, bad_providers, state)
+                await self._upload_segment(ctx.file_id, enc, bad_providers, state, min_in)
         except Exception as err:
             await self._rollback(ctx.file_id, reason=type(err).__name__)
             if isinstance(err, UploadFailedError):
@@ -147,21 +160,31 @@ class FileService:
         return file
 
     async def _upload_segment(
-        self, file_id: uuid.UUID, enc: EncodedSegment, bad_providers: set[str], state: _UploadState
+        self, file_id: uuid.UUID, enc: EncodedSegment, bad_providers: set[str], state: _UploadState,
+        min_in: int = 0,
     ) -> None:
         # Providers that already failed during this upload are skipped up front, but only
-        # while the rest can still hold every shard: with 3 providers one transient
-        # failure must not doom all later segments.
+        # while the rest can still hold every shard (and the residency quota): with 3
+        # providers one transient failure must not doom all later segments.
+        in_providers = self.in_providers
         healthy = [p for p in self.registry if p not in bad_providers]
-        enough = len(healthy) * self.placer.cap >= len(enc.shards)
-        providers = healthy if enough else list(self.registry)
-        assignment = placement.plan(len(enc.shards), providers, self.placer.cap, offset=enc.seg_index)
+        providers = list(self.registry)
+        if len(healthy) * self.placer.cap >= len(enc.shards):
+            try:
+                assignment = placement.plan(len(enc.shards), healthy, self.placer.cap, enc.seg_index,
+                                            in_providers, min_in)
+                providers = healthy
+            except residency.PolicyError:
+                pass
+        if providers is not healthy:
+            assignment = placement.plan(len(enc.shards), providers, self.placer.cap, enc.seg_index,
+                                        in_providers, min_in)
         await self.repo.add_segment_pending(file_id, enc, assignment, self.k, self.m)
 
         async def on_reroute(shard_index: int, provider: str) -> None:
             await self.repo.set_shard_provider(file_id, enc.seg_index, shard_index, provider)
 
-        result = await self.placer.execute(enc, assignment, providers, on_reroute)
+        result = await self.placer.execute(enc, assignment, providers, on_reroute, in_providers, min_in)
         bad_providers |= result.failed_providers
         await self.repo.record_placement(file_id, enc.seg_index, result.stored, result.missing)
         for r in result.reroutes:

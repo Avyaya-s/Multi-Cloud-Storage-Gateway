@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass, field
 from gateway.core import crypto, erasure
 from gateway.db.models import File, FileStatus, Segment, Shard, ShardStatus
 from gateway.db.repo import Repo
+from gateway.placement import policy as residency
 from gateway.placement.placer import Placer
 from gateway.providers.base import ShardNotFoundError
 from gateway.providers.registry import ProviderRegistry
@@ -101,7 +102,8 @@ class Scrubber:
         report.files += 1
         complete = True
         for seg in await self.repo.get_placement(file.id):
-            complete &= await self._scrub_segment(file.id, seg, deep, down, report)
+            min_in = residency.min_in_shards(residency.parse(file.policy), seg.k, seg.m)
+            complete &= await self._scrub_segment(file.id, seg, deep, down, report, min_in)
         current = await self.repo.get_file(file.id)
         if current is None or current.status not in LIVE:
             return  # deleted while we worked
@@ -114,7 +116,8 @@ class Scrubber:
             await self.repo.add_event("REPAIR_QUEUED", {"file_id": str(file.id), "by": "scrubber"})
 
     async def _scrub_segment(
-        self, file_id: uuid.UUID, seg: Segment, deep: bool, down: set[str], report: ScrubReport
+        self, file_id: uuid.UUID, seg: Segment, deep: bool, down: set[str], report: ScrubReport,
+        min_in: int = 0,
     ) -> bool:
         """Check, then repair, one segment. True if every shard is STORED afterwards."""
         rows = {sh.shard_index: sh for sh in seg.shards}
@@ -142,7 +145,7 @@ class Scrubber:
             return True  # deleted meanwhile: do not write new objects for it
         to_repair = sorted(bad)  # _repair_shard removes each fixed index from `bad`
         for index in to_repair:
-            await self._repair_shard(file_id, seg, rows, bad, index, rebuilt[index], down, report)
+            await self._repair_shard(file_id, seg, rows, bad, index, rebuilt[index], down, report, min_in)
         return not bad
 
     # --- checking -------------------------------------------------------------------
@@ -215,7 +218,7 @@ class Scrubber:
 
     async def _repair_shard(
         self, file_id: uuid.UUID, seg: Segment, rows: dict[int, Shard], bad: set[int], index: int,
-        data: bytes, down: set[str], report: ScrubReport,
+        data: bytes, down: set[str], report: ScrubReport, min_in: int = 0,
     ) -> bool:
         row = rows[index]
         if erasure.fingerprint(data) != row.sha256:  # would mean metadata and shards disagree
@@ -226,6 +229,9 @@ class Scrubber:
         holders = Counter(rows[i].provider_id for i in rows if i not in bad and rows[i].provider_id)
         original = row.provider_id
         candidates = [p for p in self.registry if p not in down and holders[p] < self.placer.cap]
+        india = {p for p, prov in self.registry.items() if prov.jurisdiction == residency.INDIA}
+        if sum(holders[p] for p in india) < min_in:  # residency: this shard must stay in India
+            candidates = [p for p in candidates if p in india]
         candidates.sort(key=lambda p: (p != original, holders[p]))  # same provider first, then least loaded
 
         for target in candidates:
