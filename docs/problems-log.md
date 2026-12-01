@@ -156,6 +156,44 @@ what we learned. Add an entry whenever something breaks, surprises us, or forces
   bucket would delete each other's data. Not run on the real data without asking.
 - This also closes P12's delete-during-repair window: any untracked object it leaves is swept.
 
+## P15. First real cloud: R2 refused our health probe with 403  (Cloudflare R2, 2026-12-01)
+- Symptom: `check_provider.py r2` connected fine (343 ms), then the very first latency probe failed:
+  `ClientError (403) when calling the HeadBucket operation: Forbidden`.
+- Cause: the probe asked "does the bucket exist?" (HeadBucket), a bucket-level operation. Our R2
+  API token is deliberately least-privilege: Object Read & Write on one bucket only. Local MinIO
+  never showed this because there we use the admin (root) account, which may do anything.
+- Fix: the probe now GETs a key that never exists and expects `NoSuchKey`. That proves the cloud
+  is reachable, the bucket exists and the credentials work, with object permission only. GET
+  rather than HEAD, because a HEAD 404 has no body and cannot tell a missing key from a missing
+  bucket (checked: a wrong bucket name is now reported as `NoSuchBucket` instead of "healthy").
+- Lesson: testing only with admin credentials hides permission problems. A real cloud with a
+  properly scoped token is the first honest test of what the code actually needs.
+- Correction (same day): the next run failed with `SignatureDoesNotMatch`: the Access Key ID had
+  been pasted into both `.env` lines. A HEAD response has no body, so a bad signature shows only
+  as "403"; the first failure was most likely this, not permissions. The probe change stays
+  (it needs less permission and now detects a wrong bucket). Lesson: a bare 403 on a HEAD
+  request is ambiguous; check credentials before concluding "permissions".
+- Status: fixed
+
+## P16. Real-cloud transfers are 100x slower than local; the network, not R2  (2026-12-01)
+- Measured with `check_provider.py` (put/get one object) from the team laptop:
+
+  | object | MinIO local put/get | R2 put/get |
+  |---|---|---|
+  | 0.1 MB | - | 0.82 s / 0.72 s |
+  | 1 MB | 0.04 s / 0.05 s | 5.4-7.0 s / 4.5-5.3 s |
+  | 4 MB | - | 18.4 s / 16.3 s |
+
+  R2 probe latency: median ~155 ms, first request up to ~0.9 s (TLS connection setup).
+- Cause: time grows linearly with size, so it is bandwidth, not latency: ~0.22 MB/s. A plain
+  4 MB transfer to Cloudflare's public speed-test endpoint gave the same (~0.25 MB/s both ways),
+  so the limit is the laptop's internet connection, not R2.
+- Consequences for the design: one 1 MB shard on R2 takes ~5-7 s, so with R2 in the set every
+  segment waits for its slowest shard; downloads should prefer fast providers (motivates
+  latency-aware shard ranking / health scoring / hedged reads); read_timeout (15 s) is close to
+  the time of a 4 MB transfer.
+- Status: open (finding; benchmarks must state the network they ran on)
+
 ## P10. Small tooling surprises  (Phases 1-2)
 - `python-dotenv` crashed (`AssertionError` in `find_dotenv`) when a script was fed through stdin:
   load `.env` from an explicit path instead of searching for it.

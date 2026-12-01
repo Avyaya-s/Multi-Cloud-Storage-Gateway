@@ -32,6 +32,9 @@ class ProviderConfig:
     access_key_env: str = ""
     secret_key_env: str = ""
     enabled: bool = True
+    # False for real clouds: the bucket is created in their console, and a least-privilege
+    # API token (object read/write on one bucket) is not allowed to create buckets.
+    create_bucket: bool = True
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> ProviderConfig:
@@ -68,6 +71,7 @@ def build_provider(cfg: ProviderConfig) -> StorageProvider:
             access_key=_env(cfg.access_key_env, cfg.name),
             secret_key=_env(cfg.secret_key_env, cfg.name),
             region=cfg.region,
+            create_bucket=cfg.create_bucket,
         )
     raise ValueError(f"{cfg.name}: unknown provider type {cfg.type!r}")
 

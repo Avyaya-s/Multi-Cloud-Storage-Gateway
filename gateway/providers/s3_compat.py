@@ -13,6 +13,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from gateway.providers.base import ObjectInfo, ProviderError, ShardNotFoundError, StorageProvider
 
 _NOT_FOUND = {"404", "NoSuchKey", "NotFound", "NoSuchBucket"}
+_PROBE_KEY = "__sovereignstripe_probe__"  # never written; shard keys are 32-char hex
 
 # Fail fast: the placer retries and re-routes, the download path falls back to other
 # shards, so botocore's own long timeouts and retries would only add latency.
@@ -135,9 +136,17 @@ class S3CompatProvider(StorageProvider):
             raise ProviderError(f"{self.name}: list failed") from err
 
     async def probe(self) -> float:
+        """GET a key that never exists: "NoSuchKey" proves the provider is reachable, the
+        bucket exists AND our credentials work, using only object-level permission.
+        (HeadBucket needs bucket-level permission, which a least-privilege token on a real
+        cloud lacks: R2 answers 403. A HEAD would not tell a missing key from a missing
+        bucket, since HEAD responses have no error body.)"""
         start = time.perf_counter()
         try:
-            await self._require_client().head_bucket(Bucket=self.bucket)
-        except (ClientError, BotoCoreError) as err:
+            await self._require_client().get_object(Bucket=self.bucket, Key=_PROBE_KEY)
+        except ClientError as err:
+            if str(err.response.get("Error", {}).get("Code")) != "NoSuchKey":
+                raise ProviderError(f"{self.name}: probe failed") from err
+        except BotoCoreError as err:
             raise ProviderError(f"{self.name}: probe failed") from err
         return (time.perf_counter() - start) * 1000

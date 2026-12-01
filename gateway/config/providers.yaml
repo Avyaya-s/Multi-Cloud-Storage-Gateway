@@ -27,3 +27,20 @@ providers:
     cost_per_gb: 0.0
     access_key_env: MINIO_ROOT_USER
     secret_key_env: MINIO_ROOT_PASSWORD
+
+  # First REAL cloud (Cloudflare R2, S3-compatible). To turn it on:
+  #   1. create the bucket in the Cloudflare dashboard (R2 > Create bucket)
+  #   2. replace <ACCOUNT_ID> below with your Cloudflare account ID
+  #   3. put R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY in .env (never in this file)
+  #   4. set enabled: true, then run: .venv\Scripts\python scripts\check_provider.py r2
+  - name: r2
+    type: s3
+    endpoint: https://f19535c39d6c69e2fc96584d82ce9be3.r2.cloudflarestorage.com
+    bucket: sovereignstripe
+    jurisdiction: NON_IN       # R2 has no India region; it is "abroad"
+    region: auto               # R2 ignores regions but the S3 client needs a value
+    cost_per_gb: 0.015         # USD per GB-month beyond the free tier (check current pricing)
+    access_key_env: R2_ACCESS_KEY_ID
+    secret_key_env: R2_SECRET_ACCESS_KEY
+    create_bucket: false
+    enabled: false
