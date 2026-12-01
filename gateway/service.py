@@ -81,16 +81,38 @@ class FileService:
         self.placer = placer
         self._kek = kek
         self._hmac_key = crypto.derive_content_hmac_key(kek)
+        self._name_key = crypto.derive_name_key(kek)
         self.segment_size = segment_size
         self.k = k
         self.m = m
+
+    # --- file names (stored encrypted) ----------------------------------------------
+
+    def name_of(self, file: File) -> str:
+        """Decrypt a file's name for display; the database only holds ciphertext."""
+        try:
+            return crypto.decrypt_name(self._name_key, file.id, file.name_ct)
+        except InvalidTag:
+            log.error("file %s: stored name does not authenticate", file.id)
+            return "(unreadable name)"
+
+    async def migrate_plaintext_names(self) -> int:
+        """One-time upgrade of databases from before names were encrypted."""
+        legacy = await self.repo.legacy_plaintext_names()
+        await self.repo.finish_name_migration(
+            {fid: crypto.encrypt_name(self._name_key, fid, name) for fid, name in legacy}
+        )
+        if legacy:
+            log.info("encrypted %d plaintext file names", len(legacy))
+        return len(legacy)
 
     # --- upload ---------------------------------------------------------------
 
     async def upload(self, name: str, stream: BinaryIO, policy: str = "standard") -> File:
         ctx = FileContext.new()
         await self.repo.create_file(
-            ctx.file_id, name, policy, crypto.wrap_dek(self._kek, ctx.dek), ctx.nonce_prefix
+            ctx.file_id, crypto.encrypt_name(self._name_key, ctx.file_id, name), policy,
+            crypto.wrap_dek(self._kek, ctx.dek), ctx.nonce_prefix,
         )
         mac = crypto.new_content_hmac(self._hmac_key)
         segments = iter_segments(stream, self.segment_size)

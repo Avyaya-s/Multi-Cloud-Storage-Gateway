@@ -44,6 +44,10 @@ bench/
   - files.content_hmac uses an HMAC-SHA256 key derived from the KEK with HKDF-SHA256
     (`cryptography` library), info=b"content-hmac". Never use the KEK directly for anything
     other than DEK wrapping; every other key is derived via HKDF with its own info label.
+  - File names are stored only as `files.name_ct` = AES-GCM(HKDF(KEK, info=b"file-name"),
+    name, AAD = b"file-name" + file_id), so a name cannot be moved to another row. The API
+    decrypts via `FileService.name_of`. Old databases are migrated at startup (plaintext
+    `name` column encrypted, then dropped). File sizes are NOT hidden (shard sizes reveal them).
 - Encrypt FIRST, then erasure-code the ciphertext. Never the other way round.
 - RS(4,2): k=4 data shards, m=2 parity shards; any 4 of 6 rebuild a segment.
 - Each shard: SHA-256 fingerprint stored; object key = random UUID (no file names in the cloud).

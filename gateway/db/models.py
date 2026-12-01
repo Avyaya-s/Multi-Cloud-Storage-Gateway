@@ -75,7 +75,8 @@ class File(Base):
     __tablename__ = "files"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    name: Mapped[str] = mapped_column(String(1024))
+    # AES-GCM ciphertext of the file name (key derived from the KEK); never the plaintext.
+    name_ct: Mapped[bytes] = mapped_column(LargeBinary)
     size: Mapped[int] = mapped_column(BigInteger, default=0)
     content_hmac: Mapped[str | None] = mapped_column(String(64))
     policy: Mapped[str] = mapped_column(String(32))

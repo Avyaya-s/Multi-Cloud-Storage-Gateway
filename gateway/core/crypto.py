@@ -25,6 +25,7 @@ MAX_SEG_INDEX = 2**64 - 1
 
 DEK_WRAP_AAD = b"dek-wrap"
 CONTENT_HMAC_INFO = b"content-hmac"
+FILE_NAME_INFO = b"file-name"
 
 
 @dataclass(frozen=True)
@@ -125,11 +126,35 @@ def unwrap_dek(kek: bytes, wrapped: bytes) -> bytes:
     return AESGCM(kek).decrypt(nonce, body, DEK_WRAP_AAD)
 
 
+def _derive(kek: bytes, info: bytes) -> bytes:
+    """HKDF-SHA256 subkey; each purpose gets its own info label, the KEK is never reused."""
+    return HKDF(algorithm=hashes.SHA256(), length=KEY_SIZE, salt=None, info=info).derive(kek)
+
+
 def derive_content_hmac_key(kek: bytes) -> bytes:
     """HKDF-SHA256(kek, info=b"content-hmac"); the KEK itself is never used for HMAC."""
-    return HKDF(
-        algorithm=hashes.SHA256(), length=KEY_SIZE, salt=None, info=CONTENT_HMAC_INFO
-    ).derive(kek)
+    return _derive(kek, CONTENT_HMAC_INFO)
+
+
+def derive_name_key(kek: bytes) -> bytes:
+    """HKDF-SHA256(kek, info=b"file-name"): encrypts file names stored in the metadata DB."""
+    return _derive(kek, FILE_NAME_INFO)
+
+
+def _name_aad(file_id: uuid.UUID) -> bytes:
+    return FILE_NAME_INFO + file_id.bytes  # binds the name to its file: no swapping rows
+
+
+def encrypt_name(name_key: bytes, file_id: uuid.UUID, name: str) -> bytes:
+    """Return random nonce (12 B) || AES-GCM(name_key, utf-8 name, aad=label + file id)."""
+    nonce = os.urandom(NONCE_SIZE)
+    return nonce + AESGCM(name_key).encrypt(nonce, name.encode("utf-8"), _name_aad(file_id))
+
+
+def decrypt_name(name_key: bytes, file_id: uuid.UUID, blob: bytes) -> str:
+    """Raise `InvalidTag` on a wrong key, a modified blob, or a blob from another file."""
+    nonce, body = blob[:NONCE_SIZE], blob[NONCE_SIZE:]
+    return AESGCM(name_key).decrypt(nonce, body, _name_aad(file_id)).decode("utf-8")
 
 
 def new_content_hmac(hmac_key: bytes) -> hmac.HMAC:

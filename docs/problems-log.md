@@ -218,6 +218,17 @@ what we learned. Add an entry whenever something breaks, surprises us, or forces
   real account: all `check_provider.py` steps passed on the first try.
 - Status: done
 
+## P19. File names were stored in plain text  (security review, 2026-12-02)
+- Symptom: shard contents were encrypted, but `files.name` held names like
+  "Confidential-Salaries.xlsx" in the clear; anyone with a database dump could read them.
+- Fix: names are encrypted with their own HKDF-derived key (info "file-name"), bound to the
+  file id. Existing databases are migrated at startup. Verified on the real Postgres: the
+  column was converted and dropped, and a full `pg_dump` no longer contains the name.
+- Not fixed, on purpose: file sizes. Each shard's size (in the DB and in every cloud) reveals the
+  file size anyway; hiding it would need padding, which costs storage. Stated as a limitation.
+- Lesson: "encrypted" must be checked for every place data lands, including metadata.
+- Status: fixed (names); sizes are a documented limitation
+
 ## P10. Small tooling surprises  (Phases 1-2)
 - `python-dotenv` crashed (`AssertionError` in `find_dotenv`) when a script was fed through stdin:
   load `.env` from an explicit path instead of searching for it.

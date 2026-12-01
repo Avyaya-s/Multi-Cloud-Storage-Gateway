@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Connection, delete, func, inspect, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import selectinload
 
@@ -35,6 +35,17 @@ class StoredSegment:
     locations: Mapping[int, tuple[str, str]]  # shard_index -> (provider, object_key)
 
 
+def _file_columns(conn: Connection) -> set[str]:
+    return {c["name"] for c in inspect(conn).get_columns("files")}
+
+
+def _add_name_ct_column(conn: Connection) -> None:
+    """create_all() never alters an existing table: add the new column to old databases."""
+    if "name_ct" not in _file_columns(conn):
+        blob = "BYTEA" if conn.dialect.name == "postgresql" else "BLOB"
+        conn.execute(text(f"ALTER TABLE files ADD COLUMN name_ct {blob}"))
+
+
 def make_engine(url: str) -> AsyncEngine:
     return create_async_engine(url, pool_pre_ping=True)
 
@@ -50,6 +61,26 @@ class Repo:
     async def create_schema(self) -> None:
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.run_sync(_add_name_ct_column)
+
+    # --- migration: plaintext files.name -> encrypted files.name_ct ----------------------
+
+    async def legacy_plaintext_names(self) -> list[tuple[uuid.UUID, str]]:
+        """Rows from a database created before names were encrypted."""
+        async with self.engine.connect() as conn:
+            if not await conn.run_sync(lambda c: "name" in _file_columns(c)):
+                return []
+            rows = await conn.execute(text("SELECT id, name FROM files WHERE name_ct IS NULL"))
+            return [(i if isinstance(i, uuid.UUID) else uuid.UUID(str(i)), n) for i, n in rows.all()]
+
+    async def finish_name_migration(self, encrypted: Mapping[uuid.UUID, bytes]) -> None:
+        """Store the ciphertexts, then drop the plaintext column for good."""
+        async with self.session() as s, s.begin():
+            for file_id, ct in encrypted.items():
+                await s.execute(update(File).where(File.id == file_id).values(name_ct=ct))
+        async with self.engine.begin() as conn:
+            if await conn.run_sync(lambda c: "name" in _file_columns(c)):
+                await conn.execute(text("ALTER TABLE files DROP COLUMN name"))
 
     # --- providers / keys -------------------------------------------------------
 
@@ -75,12 +106,12 @@ class Repo:
     # --- upload (write-ahead) ------------------------------------------------------
 
     async def create_file(
-        self, file_id: uuid.UUID, name: str, policy: str, wrapped_dek: bytes, nonce_prefix: bytes
+        self, file_id: uuid.UUID, name_ct: bytes, policy: str, wrapped_dek: bytes, nonce_prefix: bytes
     ) -> None:
         async with self.session() as s, s.begin():
             s.add(
                 File(
-                    id=file_id, name=name, policy=policy, wrapped_dek=wrapped_dek,
+                    id=file_id, name_ct=name_ct, policy=policy, wrapped_dek=wrapped_dek,
                     nonce_prefix=nonce_prefix, status=FileStatus.PENDING,
                 )
             )

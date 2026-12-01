@@ -49,9 +49,9 @@ class FileOut(BaseModel):
     created_at: datetime
 
     @classmethod
-    def of(cls, f: File) -> FileOut:
+    def of(cls, f: File, name: str) -> FileOut:
         return cls(
-            id=f.id, name=f.name, size=f.size, policy=f.policy, status=f.status.value,
+            id=f.id, name=name, size=f.size, policy=f.policy, status=f.status.value,
             segment_count=f.segment_count, created_at=f.created_at,
         )
 
@@ -163,6 +163,7 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
         await reg.open_all()
         placer = Placer(reg)
         app.state.service = FileService(repo, reg, placer, kek)
+        await app.state.service.migrate_plaintext_names()
         app.state.scrubber = Scrubber(repo, reg, placer)
         app.state.gc = GarbageCollector(repo, reg, placer)
         scheduler = _start_scheduler(app.state.scrubber, app.state.gc, cfg)
@@ -184,18 +185,18 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
             stored = await svc().upload(file.filename or "unnamed", file.file, policy)
         except UploadFailedError as err:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(err)) from err
-        return FileOut.of(stored)
+        return FileOut.of(stored, svc().name_of(stored))
 
     @app.get("/files", response_model=list[FileOut])
     async def list_files() -> list[FileOut]:
-        return [FileOut.of(f) for f in await svc().repo.list_files()]
+        return [FileOut.of(f, svc().name_of(f)) for f in await svc().repo.list_files()]
 
     @app.get("/files/{file_id}", response_model=FileOut)
     async def get_file(file_id: uuid.UUID) -> FileOut:
         f = await svc().repo.get_file(file_id)
         if f is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "file not found")
-        return FileOut.of(f)
+        return FileOut.of(f, svc().name_of(f))
 
     @app.get("/files/{file_id}/download")
     async def download(file_id: uuid.UUID) -> StreamingResponse:
@@ -207,7 +208,7 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(err)) from err
         headers = {
             "Content-Length": str(f.size),  # lets clients detect a mid-stream failure
-            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.name)}",
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(svc().name_of(f))}",
         }
         return StreamingResponse(body, media_type="application/octet-stream", headers=headers)
 

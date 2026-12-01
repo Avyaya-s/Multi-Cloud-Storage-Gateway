@@ -93,7 +93,7 @@ async def test_stale_pending_upload_is_given_up_and_cleaned(tmp_path: Path) -> N
     stale, fresh = os.urandom(16), os.urandom(16)
     from uuid import UUID
     for raw in (stale, fresh):
-        await svc.repo.create_file(UUID(bytes=raw), "x", "standard", b"w", b"nonc")
+        await svc.repo.create_file(UUID(bytes=raw), b"name-ct", "standard", b"w", b"nonc")
     async with svc.repo.session() as s, s.begin():
         await s.execute(update(File).where(File.id == UUID(bytes=stale))
                         .values(created_at=datetime.now(UTC) - timedelta(hours=2)))
