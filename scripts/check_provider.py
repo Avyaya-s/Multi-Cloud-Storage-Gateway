@@ -55,8 +55,8 @@ async def run(name: str, size_mb: float, probes: int) -> int:
     cfg = configs[name]
     print(f"{name}: {cfg.endpoint}  bucket={cfg.bucket}  jurisdiction={cfg.jurisdiction}"
           f"  enabled={cfg.enabled}")
-    if "<" in cfg.endpoint:
-        print("  endpoint still has a placeholder (e.g. <ACCOUNT_ID>); edit providers.yaml first")
+    if "<" in cfg.endpoint or "<" in cfg.bucket:
+        print("  endpoint or bucket still has a placeholder (<...>); edit providers.yaml first")
         return 2
 
     provider = build_provider(cfg)

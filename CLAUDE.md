@@ -96,6 +96,17 @@ bench/
   `npm run dev` -> http://127.0.0.1:5173/ui/ with hot reload (proxies the API to :8000).
   It only reads `/files`, `/files/{id}/placement`, `/providers`, `/events` and calls upload/download/delete.
 
+## Providers in use (gateway/config/providers.yaml)
+- minio-in-1 (local Docker, IN) + azure-india (Azure Blob, India South Central, IN) +
+  r2 (Cloudflare R2, NON_IN). minio-in-2/minio-abroad are disabled; aws-mumbai is prepared but off.
+- Adapters: `s3_compat.py` (MinIO, R2, AWS) and `azure_blob.py` (Azure, different API).
+  Real-cloud probes GET a never-existing key (object-level permission only, problems-log P15).
+- Credentials only in .env: R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY, AZURE_STORAGE_ACCOUNT/
+  AZURE_STORAGE_KEY. Check any provider alone: `.venv\Scripts\python scripts\check_provider.py <name>`.
+- Integration tests still use their own local MinIO configs (all three containers must run);
+  `tests/integration/test_azure.py` needs Azurite: compose `--profile azure up -d azurite`.
+- Real clouds bill per request: Azure for Students credit, R2 free tier (watch scrub intervals).
+
 ## Local environment notes
 - Ports: Postgres 127.0.0.1:5433 (5432 is taken by a local Postgres service);
   MinIO API/console: in-1 9010/9011, in-2 9020/9021, abroad 9030/9031, extra 9040/9041.

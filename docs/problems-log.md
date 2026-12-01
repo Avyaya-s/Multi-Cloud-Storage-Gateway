@@ -192,7 +192,31 @@ what we learned. Add an entry whenever something breaks, surprises us, or forces
   segment waits for its slowest shard; downloads should prefer fast providers (motivates
   latency-aware shard ranking / health scoring / hedged reads); read_timeout (15 s) is close to
   the time of a 4 MB transfer.
+- Update (later the same day): R2 1 MB put/get took 1.0 s / 1.2 s (probe median 281 ms), about
+  5x faster than in the morning, on the same laptop. The connection's speed varies a lot over the
+  day. Lesson: benchmark providers in alternating rounds at the same time and report the spread
+  (min/median/max), never a single run.
 - Status: open (finding; benchmarks must state the network they ran on)
+
+## P17. Azure for Students forbids most regions, including Central India  (Azure, 2026-12-01)
+- Symptom: creating the storage account in Central India failed with `RequestDisallowedByAzure`:
+  the subscription may only deploy to a policy-defined set of regions.
+- Cause: Azure for Students assigns an "allowed regions" policy. Ours (Policy > Authoring >
+  Assignments) allowed only: indiasouthcentral, eastasia, polandcentral, uaenorth, indonesiacentral.
+- Fix: used India South Central (Hyderabad). Measured from the laptop: probe median 60 ms
+  (R2: ~155-280 ms), 1 MB put/get 1.2 s / 0.8 s.
+- Lesson: on free and student tiers *the provider decides where your data may live*. For a
+  project about data residency (DPDP), the jurisdiction of a "free" cloud is not guaranteed and
+  must be checked per account. AWS's free plan similarly offered no easy way to pick Mumbai.
+- Status: fixed (workaround)
+
+## P18. One more adapter: Azure Blob speaks a different API  (Azure, 2026-12-01)
+- Azure Blob is not S3-compatible, so a second adapter was written (`providers/azure_blob.py`,
+  ~100 lines: container = bucket, blob = object). Nothing else in the gateway changed, which is
+  evidence for the "no vendor lock-in" claim: the provider interface held.
+- Tested first against Azurite (Microsoft's local emulator, compose profile `azure`), then on the
+  real account: all `check_provider.py` steps passed on the first try.
+- Status: done
 
 ## P10. Small tooling surprises  (Phases 1-2)
 - `python-dotenv` crashed (`AssertionError` in `find_dotenv`) when a script was fed through stdin:

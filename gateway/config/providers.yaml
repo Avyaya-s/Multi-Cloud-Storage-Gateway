@@ -1,4 +1,4 @@
-# Storage providers. Credentials are given as the NAMES of environment variables.
+﻿# Storage providers. Credentials are given as the NAMES of environment variables.
 # Order matters: it is the base order for round-robin shard placement.
 providers:
   - name: minio-in-1
@@ -18,6 +18,7 @@ providers:
     cost_per_gb: 0.0
     access_key_env: MINIO_ROOT_USER
     secret_key_env: MINIO_ROOT_PASSWORD
+    enabled: false             # replaced by azure-india (real cloud in India)
 
   - name: minio-abroad
     type: s3
@@ -27,6 +28,36 @@ providers:
     cost_per_gb: 0.0
     access_key_env: MINIO_ROOT_USER
     secret_key_env: MINIO_ROOT_PASSWORD
+    enabled: false             # replaced by r2 (real cloud abroad)
+
+  # Real cloud IN INDIA: Azure Blob Storage, India South Central (Hyderabad). Different API
+  # from S3. (Azure for Students did not allow Central India: problems-log P17.)
+  #   endpoint: https://<storage-account-name>.blob.core.windows.net ; bucket = container name
+  #   .env: AZURE_STORAGE_ACCOUNT (account name) and AZURE_STORAGE_KEY (key1)
+  - name: azure-india
+    type: azure
+    endpoint: https://sovereignstripeavyaya.blob.core.windows.net
+    bucket: sovereignstripe
+    jurisdiction: IN
+    cost_per_gb: 0.02          # USD per GB-month, Hot LRS (check current pricing)
+    access_key_env: AZURE_STORAGE_ACCOUNT
+    secret_key_env: AZURE_STORAGE_KEY
+    create_bucket: false
+    enabled: true
+
+  # Real cloud IN INDIA: AWS S3, Mumbai region. Bucket names are global, so set yours below.
+  # Credentials: an IAM user limited to this bucket (never root keys), in .env.
+  - name: aws-mumbai
+    type: s3
+    endpoint: https://s3.ap-south-1.amazonaws.com
+    bucket: <YOUR_BUCKET_NAME>
+    jurisdiction: IN
+    region: ap-south-1
+    cost_per_gb: 0.025         # USD per GB-month, S3 Standard Mumbai (check current pricing)
+    access_key_env: AWS_S3_ACCESS_KEY_ID
+    secret_key_env: AWS_S3_SECRET_ACCESS_KEY
+    create_bucket: false
+    enabled: false
 
   # First REAL cloud (Cloudflare R2, S3-compatible). To turn it on:
   #   1. create the bucket in the Cloudflare dashboard (R2 > Create bucket)
@@ -43,4 +74,4 @@ providers:
     access_key_env: R2_ACCESS_KEY_ID
     secret_key_env: R2_SECRET_ACCESS_KEY
     create_bucket: false
-    enabled: false
+    enabled: true

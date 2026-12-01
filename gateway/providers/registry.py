@@ -73,6 +73,18 @@ def build_provider(cfg: ProviderConfig) -> StorageProvider:
             region=cfg.region,
             create_bucket=cfg.create_bucket,
         )
+    if cfg.type == "azure":
+        from gateway.providers.azure_blob import AzureBlobProvider  # SDK only needed if used
+
+        return AzureBlobProvider(
+            name=cfg.name,
+            jurisdiction=cfg.jurisdiction,
+            endpoint=cfg.endpoint,
+            container=cfg.bucket,
+            account_name=_env(cfg.access_key_env, cfg.name),
+            account_key=_env(cfg.secret_key_env, cfg.name),
+            create_container=cfg.create_bucket,
+        )
     raise ValueError(f"{cfg.name}: unknown provider type {cfg.type!r}")
 
 

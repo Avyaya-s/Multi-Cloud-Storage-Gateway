@@ -11,6 +11,8 @@ argon2-cffi>=23.1
 
 # Erasure coding
 zfec>=1.5.7
+azure-storage-blob>=12.19
+aiohttp>=3.9
 
 # Storage providers
 aioboto3>=12.0

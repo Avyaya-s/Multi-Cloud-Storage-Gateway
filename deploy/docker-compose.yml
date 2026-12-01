@@ -49,6 +49,13 @@ services:
     ports: ["127.0.0.1:9040:9000", "127.0.0.1:9041:9001"]
     volumes: [minio-extra:/data]
 
+  # Microsoft's official Azure Storage emulator: tests the Azure adapter without an account.
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.31.0
+    profiles: ["azure"]
+    command: azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose
+    ports: ["127.0.0.1:10000:10000"]
+
 volumes:
   pgdata:
   minio-in-1:
