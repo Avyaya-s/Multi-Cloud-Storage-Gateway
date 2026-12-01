@@ -39,6 +39,7 @@ export interface Provider {
   endpoint: string;
   up: boolean;
   latency_ms: number | null;
+  read_ms: number | null;
   shards: Partial<Record<ShardStatus, number>>;
 }
 

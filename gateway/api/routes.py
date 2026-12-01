@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import quote
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, UploadFile, status
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -303,6 +303,15 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
 
     if DASHBOARD_DIST.is_dir():  # built with `npm run build` in dashboard/
         app.mount("/ui", StaticFiles(directory=DASHBOARD_DIST, html=True), name="ui")
+
+        @app.middleware("http")
+        async def no_stale_dashboard(request: Request, call_next):  # type: ignore[no-untyped-def]
+            """index.html must never be cached: after a rebuild it names new asset files
+            (assets/ have content hashes in their names, so those may be cached forever)."""
+            response = await call_next(request)
+            if request.url.path in ("/ui", "/ui/", "/ui/index.html"):
+                response.headers["Cache-Control"] = "no-cache"
+            return response
 
     @app.get("/", include_in_schema=False)
     async def root() -> RedirectResponse:

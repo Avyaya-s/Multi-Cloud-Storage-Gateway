@@ -16,8 +16,8 @@ from gateway.providers.base import ObjectInfo, ProviderError, ShardNotFoundError
 
 _PROBE_KEY = "__sovereignstripe_probe__"  # never written; shard keys are 32-char hex
 
-# Fail fast, like the S3 adapter: our placer/download/scrubber do their own retries.
-_CLIENT_OPTS = {"connection_timeout": 2, "read_timeout": 15, "retry_total": 0}
+# Fail fast on connect, like the S3 adapter: our placer/download/scrubber do their own retries.
+_CONNECT_TIMEOUT_S = 2
 
 
 class AzureBlobProvider(StorageProvider):
@@ -30,19 +30,21 @@ class AzureBlobProvider(StorageProvider):
         account_name: str,
         account_key: str,
         create_container: bool = True,
+        timeout_s: float = 15.0,
     ) -> None:
         super().__init__(name, jurisdiction)
         self.endpoint = endpoint
         self.bucket = container  # same attribute name as the S3 adapter
         self._credential = AzureNamedKeyCredential(account_name, account_key)
         self._create = create_container
+        self._opts = {"connection_timeout": _CONNECT_TIMEOUT_S, "read_timeout": timeout_s, "retry_total": 0}
         self._service: BlobServiceClient | None = None
         self._container: ContainerClient | None = None
 
     async def open(self) -> None:
         if self._service is not None:
             return
-        self._service = BlobServiceClient(self.endpoint, credential=self._credential, **_CLIENT_OPTS)
+        self._service = BlobServiceClient(self.endpoint, credential=self._credential, **self._opts)
         self._container = self._service.get_container_client(self.bucket)
         if self._create:
             try:

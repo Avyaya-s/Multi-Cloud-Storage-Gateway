@@ -106,7 +106,16 @@ bench/
 - Dashboard (React + Vite + Recharts, in `dashboard/`): `npm install` once, then
   `npm run build` -> served by the gateway at http://127.0.0.1:8000/ui/ ; or
   `npm run dev` -> http://127.0.0.1:5173/ui/ with hot reload (proxies the API to :8000).
-  It only reads `/files`, `/files/{id}/placement`, `/providers`, `/events` and calls upload/download/delete.
+  It only reads `/files`, `/files/{id}/placement`, `/providers`, `/events` and calls upload/download/delete
+  and /admin/scrub, /admin/gc. Design: LIGHT THEME ONLY (user's choice). Inter for UI, Instrument
+  Serif for display type (both local @fontsource). Colour encodes jurisdiction (warm = India,
+  cool = abroad, ui.ts providerColor); shards drawn as "stripes" (row per segment, parity hatched).
+  Hash routing (router.ts): `#/` landing page (pages/Landing.tsx, animated hero, live status),
+  `#/app` dashboard (pages/Dashboard.tsx: sidebar + views/Overview, FilesView (search, multi-select
+  + bulk delete), CloudsView (maintenance actions), ActivityView (filters, grouped by day)),
+  components/FileDrawer (stripe map), UploadDialog (policy cards), Bits (Logo, Sparkline, Badge,
+  toasts). Polling lives in data.ts (useGatewayData). The gateway sends `Cache-Control: no-cache`
+  for /ui/index.html so a rebuild is picked up without a hard refresh.
 
 ## Providers in use (gateway/config/providers.yaml)
 - minio-in-1 (local Docker, IN) + azure-india (Azure Blob, India South Central, IN) +

@@ -15,15 +15,16 @@ from gateway.providers.base import ObjectInfo, ProviderError, ShardNotFoundError
 _NOT_FOUND = {"404", "NoSuchKey", "NotFound", "NoSuchBucket"}
 _PROBE_KEY = "__sovereignstripe_probe__"  # never written; shard keys are 32-char hex
 
-# Fail fast: the placer retries and re-routes, the download path falls back to other
-# shards, so botocore's own long timeouts and retries would only add latency.
-_BOTO_CONFIG = Config(
-    connect_timeout=2,
-    read_timeout=15,
-    retries={"max_attempts": 1, "mode": "standard"},
-    request_checksum_calculation="when_required",
-    response_checksum_validation="when_required",
-)
+def _boto_config(timeout_s: float) -> Config:
+    """Fail fast on connect and never retry inside botocore: the placer retries and re-routes,
+    the download path falls back to other shards. `timeout_s` bounds each request's I/O."""
+    return Config(
+        connect_timeout=2,
+        read_timeout=timeout_s,
+        retries={"max_attempts": 1, "mode": "standard"},
+        request_checksum_calculation="when_required",
+        response_checksum_validation="when_required",
+    )
 
 
 def _is_not_found(err: ClientError) -> bool:
@@ -41,8 +42,10 @@ class S3CompatProvider(StorageProvider):
         secret_key: str,
         region: str = "us-east-1",
         create_bucket: bool = True,
+        timeout_s: float = 15.0,
     ) -> None:
         super().__init__(name, jurisdiction)
+        self._config = _boto_config(timeout_s)
         self.endpoint = endpoint
         self.bucket = bucket
         self._access_key = access_key
@@ -63,7 +66,7 @@ class S3CompatProvider(StorageProvider):
                 aws_access_key_id=self._access_key,
                 aws_secret_access_key=self._secret_key,
                 region_name=self._region,
-                config=_BOTO_CONFIG,
+                config=self._config,
             )
         )
         if self._create_bucket:

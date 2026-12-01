@@ -35,6 +35,9 @@ class ProviderConfig:
     # False for real clouds: the bucket is created in their console, and a least-privilege
     # API token (object read/write on one bucket) is not allowed to create buckets.
     create_bucket: bool = True
+    # Seconds a single request may take. Real clouds over a slow uplink need far more than a
+    # local container: a 1 MB shard took ~10 s to reach R2 on a bad day (problems-log P22).
+    timeout_s: float = 15.0
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> ProviderConfig:
@@ -72,6 +75,7 @@ def build_provider(cfg: ProviderConfig) -> StorageProvider:
             secret_key=_env(cfg.secret_key_env, cfg.name),
             region=cfg.region,
             create_bucket=cfg.create_bucket,
+            timeout_s=cfg.timeout_s,
         )
     if cfg.type == "azure":
         from gateway.providers.azure_blob import AzureBlobProvider  # SDK only needed if used
@@ -84,6 +88,7 @@ def build_provider(cfg: ProviderConfig) -> StorageProvider:
             account_name=_env(cfg.access_key_env, cfg.name),
             account_key=_env(cfg.secret_key_env, cfg.name),
             create_container=cfg.create_bucket,
+            timeout_s=cfg.timeout_s,
         )
     raise ValueError(f"{cfg.name}: unknown provider type {cfg.type!r}")
 

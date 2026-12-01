@@ -257,6 +257,20 @@ what we learned. Add an entry whenever something breaks, surprises us, or forces
   much under the conditions you happen to measure. Repeat on a slow network for the report.
 - Status: done (to be re-measured in the evaluation)
 
+## P22. Uploads failed on a slow uplink: a timeout chosen for localhost  (2026-12-02)
+- Symptom: three uploads in a row returned 503 "only 3/6 shards stored, unavailable:
+  azure-india, r2" after ~94 s, while downloads and probes worked and the clouds were "up".
+- Measured: the connection had become asymmetric: 1 MB download ~1 s, but 1 MB upload 9.8 s to
+  R2 and 4.7 s to Azure. A real upload sends 4 shards to the real clouds at once over that
+  uplink, so single shard PUTs exceeded the 15 s request timeout, chosen when every
+  "cloud" was a local container answering in milliseconds.
+- Fix: request timeout is now per provider (`timeout_s` in providers.yaml): 15 s for local
+  MinIO (fail fast), 120 s for real clouds. Retest: 9.5 MB upload succeeded in 40.7 s (one shard
+  still failed -> file DEGRADED -> repaired by the scrubber); 0.35 MB file in 2.1 s.
+- Lesson: a fixed timeout encodes an assumption about the network. Upload and download speeds
+  can differ by 10x on the same connection; test both directions.
+- Status: fixed (scaling the timeout with shard size would be better still)
+
 ## P10. Small tooling surprises  (Phases 1-2)
 - `python-dotenv` crashed (`AssertionError` in `find_dotenv`) when a script was fed through stdin:
   load `.env` from an explicit path instead of searching for it.
