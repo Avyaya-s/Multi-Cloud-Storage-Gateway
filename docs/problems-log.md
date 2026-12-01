@@ -243,6 +243,20 @@ what we learned. Add an entry whenever something breaks, surprises us, or forces
   with HTTP 400 because only 2 Indian providers exist (it needs 3).
 - Status: done
 
+## P21. Latency-aware downloads: a small gain, and ping latency lied  (2026-12-02)
+- Built: downloads fetch shards from the providers with the lowest smoothed (EWMA) shard-fetch
+  time, measured on real downloads; estimates expire after 5 min so a recovered provider is
+  re-tried. Switch: LATENCY_AWARE_READS (default true).
+- Real-cloud A/B (10 MB file, alternating gateways, 2 rounds x 2 downloads each, first download
+  of each gateway excluded): OFF median 1.73 s (1.55-1.84), ON median 1.60 s (1.39-1.72).
+  About 8% faster, but the ranges overlap: not a significant result with n=4 on a fast network.
+- Surprise: learned fetch times per ~1 MB shard were local 35 ms, R2 457 ms, Azure India
+  1149 ms, although Azure answers a probe fastest (~60 ms vs ~280 ms for R2). Round-trip latency
+  and transfer throughput are different things; the tracker uses real fetch times, not probes.
+- Lesson: report effect sizes with their spread; a feature can be correct and still not help
+  much under the conditions you happen to measure. Repeat on a slow network for the report.
+- Status: done (to be re-measured in the evaluation)
+
 ## P10. Small tooling surprises  (Phases 1-2)
 - `python-dotenv` crashed (`AssertionError` in `find_dotenv`) when a script was fed through stdin:
   load `.env` from an explicit path instead of searching for it.

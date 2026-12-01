@@ -24,8 +24,8 @@ log = logging.getLogger(__name__)
 ShardFetcher = Callable[[int, int], Awaitable[bytes]]
 # on_corrupt(seg_index, shard_index), so callers can mark the shard for repair.
 CorruptCallback = Callable[[int, int], None]
-# rank(seg_index, shard_index): lower is fetched first (e.g. to try known-bad providers last).
-ShardRank = Callable[[int, int], int]
+# rank(seg_index, shard_index): lower is fetched first (e.g. fast providers first, failed last).
+ShardRank = Callable[[int, int], float]
 
 
 class SegmentUnrecoverableError(Exception):

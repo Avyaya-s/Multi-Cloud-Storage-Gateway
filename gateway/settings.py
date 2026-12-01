@@ -23,6 +23,7 @@ class Settings:
     deep_scrub_interval_s: int = 0  # deep scrub (download + SHA-256 every shard); 0 = off
     gc_interval_s: int = 0  # garbage collection (orphans, dead files, stale uploads); 0 = off
     sweep_interval_s: int = 0  # GC + sweep of untracked bucket objects; 0 = off
+    latency_aware_reads: bool = True  # downloads fetch from the fastest providers first
 
     @classmethod
     def from_env(cls, env_file: Path | None = REPO_ROOT / ".env") -> Settings:
@@ -41,4 +42,5 @@ class Settings:
             deep_scrub_interval_s=int(os.environ.get("DEEP_SCRUB_INTERVAL_S", "3600")),
             gc_interval_s=int(os.environ.get("GC_INTERVAL_S", "600")),
             sweep_interval_s=int(os.environ.get("SWEEP_INTERVAL_S", "86400")),
+            latency_aware_reads=os.environ.get("LATENCY_AWARE_READS", "true").lower() != "false",
         )

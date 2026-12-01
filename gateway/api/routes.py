@@ -90,6 +90,7 @@ class ProviderOut(BaseModel):
     endpoint: str
     up: bool
     latency_ms: float | None
+    read_ms: float | None  # smoothed shard-fetch time from real downloads (None = not measured)
     shards: dict[str, int]  # shard status -> count
 
 
@@ -163,7 +164,7 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
         kek = await unlock_kek(repo, cfg.admin_passphrase, cfg.kdf)
         await reg.open_all()
         placer = Placer(reg)
-        app.state.service = FileService(repo, reg, placer, kek)
+        app.state.service = FileService(repo, reg, placer, kek, latency_aware=cfg.latency_aware_reads)
         await app.state.service.migrate_plaintext_names()
         app.state.scrubber = Scrubber(repo, reg, placer)
         app.state.gc = GarbageCollector(repo, reg, placer)
@@ -270,6 +271,7 @@ def create_app(settings: Settings | None = None, registry: ProviderRegistry | No
             ProviderOut(
                 name=c.name, type=c.type, jurisdiction=c.jurisdiction, endpoint=c.endpoint,
                 up=ms is not None, latency_ms=ms, shards=counts.get(c.name, {}),
+                read_ms=None if (est := svc().latency.estimate(c.name)) is None else est * 1000,
             )
             for c, ms in zip(registry.configs, latencies)
         ]

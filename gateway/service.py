@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from gateway.db.models import File, FileStatus, KekMeta
 from gateway.db.repo import Repo, StoredSegment
 from gateway.placement import placer as placement
 from gateway.placement import policy as residency
+from gateway.placement.scorer import LatencyTracker
 from gateway.placement.placer import Outcome, Placer
 from gateway.providers.registry import ProviderRegistry
 
@@ -76,8 +78,11 @@ class FileService:
         segment_size: int = SEGMENT_SIZE,
         k: int = erasure.K,
         m: int = erasure.M,
+        latency_aware: bool = True,
     ) -> None:
         self.repo = repo
+        self.latency_aware = latency_aware  # fetch from the fastest providers first
+        self.latency = LatencyTracker()
         self.registry = registry
         self.placer = placer
         self._kek = kek
@@ -234,15 +239,22 @@ class FileService:
 
         async def fetch(seg_index: int, shard_index: int) -> bytes:
             provider, key = locations[seg_index][shard_index]
+            start = time.perf_counter()
             try:
-                return await self.registry[provider].get(key)
+                data = await self.registry[provider].get(key)
             except Exception:
                 failed_providers.add(provider)
+                self.latency.record(provider, time.perf_counter() - start, ok=False)
                 raise
+            self.latency.record(provider, time.perf_counter() - start)
+            return data
 
-        def rank(seg_index: int, shard_index: int) -> int:
-            """Try shards on providers that already failed in this download last."""
-            return int(locations[seg_index][shard_index][0] in failed_providers)
+        def rank(seg_index: int, shard_index: int) -> float:
+            """Providers that failed in this download go last; with latency-aware reads the
+            rest are ordered by their measured fetch time (fastest first)."""
+            provider = locations[seg_index][shard_index][0]
+            penalty = 1e9 if provider in failed_providers else 0.0
+            return penalty + (self.latency.rank_key(provider) if self.latency_aware else 0.0)
 
         corrupt: list[tuple[int, int]] = []
         try:

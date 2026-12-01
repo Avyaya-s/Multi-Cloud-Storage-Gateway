@@ -75,6 +75,10 @@ bench/
   Opt-in sweep deletes bucket objects no row/orphan mentions, older than 1 h (list first, then
   read known keys); assumes one gateway per bucket. GC_INTERVAL_S, SWEEP_INTERVAL_S,
   POST /admin/gc?sweep=.
+- Latency-aware downloads (gateway/placement/scorer.py, LatencyTracker): FileService records
+  every shard fetch time per provider (EWMA, failures = 30 s penalty, estimates expire after
+  5 min); download ranks shards by (failed-in-this-download, estimate), unknown = 0 so it gets
+  measured. LATENCY_AWARE_READS (default true) turns it off for A/B tests. /providers shows read_ms.
 - Hedged reads are NOT core: optional setting HEDGED_READS (default false), added later
   for benchmarking.
 - Residency policies (gateway/placement/policy.py), stored per file in `files.policy`:

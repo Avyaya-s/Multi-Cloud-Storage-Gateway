@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 from gateway.providers.base import ObjectInfo, ProviderError, ShardNotFoundError, StorageProvider
@@ -19,6 +20,7 @@ class MemoryProvider(StorageProvider):
         self._poisoned: str | None = None
         self.put_calls = 0
         self.get_calls = 0
+        self.get_delay_s = 0.0  # simulate a slow provider
 
     def _check(self) -> None:
         if self.down:
@@ -42,6 +44,8 @@ class MemoryProvider(StorageProvider):
 
     async def get(self, key: str) -> bytes:
         self.get_calls += 1
+        if self.get_delay_s:
+            await asyncio.sleep(self.get_delay_s)
         self._check()
         if key not in self.blobs:
             raise ShardNotFoundError(key)
