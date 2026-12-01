@@ -1,0 +1,423 @@
+\documentclass[conference]{IEEEtran}
+% Overleaf: upload this folder (main.tex + figures/), compiler pdfLaTeX.
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{url}
+\graphicspath{{figures/}}
+
+% ---------------------------------------------------------------- measured results
+% Filled from bench/results/*.csv (bench/run_bench.py, bench/plot.py). Do not edit by hand.
+\newcommand{\RESprobeLocal}{9}        % ms, median probe latency at benchmark time
+\newcommand{\RESprobeAzure}{141}
+\newcommand{\RESprobeRtwo}{141}
+\newcommand{\RESoverhead}{1.50}       % measured stored bytes / file bytes
+\newcommand{\RESlocalUpFour}{0.28}     % s, 4 MB upload, local MinIO only
+\newcommand{\RESlocalDownFour}{0.13}
+\newcommand{\RESrealUpFour}{23.8}      % s, 4 MB upload, real clouds
+\newcommand{\RESrealDownFour}{1.6}
+\newcommand{\RESrealUpSixteen}{66.6}
+\newcommand{\RESrealDownSixteen}{6.3}
+\newcommand{\RESavailNone}{1.6}         % s, 4 MB download, nothing down
+\newcommand{\RESavailWorst}{2.5}        % s, slowest single-cloud-down download
+\newcommand{\RESrepairShards}{8}      % shards lost when one cloud was wiped
+\newcommand{\RESrepairTime}{1.3}        % s to rebuild them
+\newcommand{\RESlatOff}{0.94}            % s, median 4 MB download, latency-aware off
+\newcommand{\RESlatOn}{1.05}
+\newcommand{\RESsegOneReq}{48}         % shard uploads for an 8 MB file with 1 MiB segments
+\newcommand{\RESsegFourReq}{12}
+\newcommand{\RESsegSixteenReq}{6}
+\newcommand{\RESsegOneUp}{20.3}          % s
+\newcommand{\RESsegSixteenUp}{18.3}
+\newcommand{\RESfailures}{0}          % real-cloud upload attempts rejected (503) during the run
+\newcommand{\RESminutes}{7.5}
+\newcommand{\RESunitTests}{122}
+
+\begin{document}
+
+\title{SovereignStripe: An Encrypted, Erasure-Coded\\Multi-Cloud Storage Gateway with\\India-Residency-Aware Placement}
+
+\author{
+\IEEEauthorblockN{Dr.\ Nagaraja G S}
+\IEEEauthorblockA{Department of Computer Science\\and Engineering\\R V College of Engineering\\Bengaluru, India\\
+[email]@rvce.edu.in}
+\and
+\IEEEauthorblockN{Avyaya S Yekkar*}
+\IEEEauthorblockA{Department of Computer Science\\and Engineering\\R V College of Engineering\\Bengaluru, India\\
+avyayasyekkar.cs24@rvce.edu.in}
+\and
+\IEEEauthorblockN{Varad Bidada}
+\IEEEauthorblockA{Department of Computer Science\\and Engineering\\R V College of Engineering\\Bengaluru, India\\
+[email]@rvce.edu.in}
+\and
+\IEEEauthorblockN{Ankitha R}
+\IEEEauthorblockA{Department of Computer Science\\and Engineering\\R V College of Engineering\\Bengaluru, India\\
+[email]@rvce.edu.in}
+\and
+\IEEEauthorblockN{Akshatha K}
+\IEEEauthorblockA{Department of Computer Science\\and Engineering\\R V College of Engineering\\Bengaluru, India\\
+[email]@rvce.edu.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Organisations that keep data with a single cloud provider are exposed to outages, vendor lock-in,
+and a provider (or attacker) that can read their files; keeping full replicas elsewhere fixes only
+availability, at three times the storage. We present \emph{SovereignStripe}, a storage gateway
+that encrypts every file client-side with per-file AES-256-GCM keys, erasure-codes the ciphertext
+with Reed--Solomon RS(4,2), and spreads the six shards of every segment so that no provider holds
+more than two. Any single provider can therefore fail without data loss, and no provider ever
+holds readable data, at a storage overhead of 1.5$\times$. The gateway adds write-ahead metadata,
+key-free self-repair, garbage collection, latency-aware reads, size-adaptive segments, and a
+placement policy that keeps at least four of six shards on Indian providers, making sensitive files
+recoverable within India in the spirit of India's Digital Personal Data Protection Act. We
+deployed it on a local MinIO store, Microsoft Azure Blob Storage (India) and Cloudflare R2
+(abroad). Measured storage overhead was \RESoverhead$\times$; files remained readable with any one
+provider unreachable; a provider that lost all its data was rebuilt in \RESrepairTime\,s; and a
+residency-protected file downloaded correctly with the foreign provider refusing every request. We
+also report the practical problems a real deployment exposed, from least-privilege credentials to
+asymmetric uplinks and region restrictions on student cloud subscriptions.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Multi-cloud storage, erasure coding, Reed--Solomon, envelope encryption, data residency, self-healing storage
+\end{IEEEkeywords}
+
+\section{Introduction}
+Cloud object storage is now the default place to keep files, but storing everything with one
+provider concentrates three risks. First, \emph{availability}: a regional outage makes every file
+unreachable until the provider recovers. Second, \emph{lock-in}: moving terabytes to another
+provider is slow and costly, so price or policy changes simply have to be accepted. Third,
+\emph{confidentiality}: data stored in the clear is readable by the provider, its staff, and anyone
+who compromises the account. The common remedy, full replication across two or three providers,
+addresses only the first risk: it triples the storage bill and multiplies the number of parties
+that can read the data.
+
+A fourth concern is regulatory. India's Digital Personal Data Protection (DPDP) Act, 2023 makes
+the location of personal data a compliance question~\cite{dpdp}. Spreading copies abroad for
+resilience can conflict with keeping sensitive data recoverable under Indian jurisdiction.
+
+Erasure coding offers a better trade-off than replication: Reed--Solomon RS($k$,$m$) turns $k$
+data blocks into $k+m$ blocks of which any $k$ suffice~\cite{reed1960,plank1997}. Combined with
+encryption \emph{before} coding and a rule that no provider receives more than $m$ blocks of any
+segment, the loss of an entire provider is survivable while no provider ever sees plaintext.
+
+This paper describes SovereignStripe, a working gateway built on this idea, and evaluates it on
+real public clouds. Our contributions are:
+\begin{itemize}
+\item \textbf{An end-to-end encrypted, erasure-coded gateway} with envelope encryption, segment-wise
+authenticated encryption that prevents reordering and truncation, RS(4,2) coding, write-ahead
+metadata, and encrypted file names.
+\item \textbf{Self-maintenance without keys}: a scrubber that rebuilds missing or corrupt shards
+from ciphertext alone, and a garbage collector for the leftovers that partial failures create.
+\item \textbf{India-residency-aware placement}: per-file policies (\emph{any},
+\emph{recoverable in India}, \emph{India only}) enforced at upload, re-routing and repair.
+\item \textbf{A real-cloud evaluation} on local, Azure (India) and Cloudflare R2 (abroad) storage,
+including the practical problems such a deployment exposes.
+\end{itemize}
+
+\section{Related Work}
+\textbf{Multi-cloud striping.} RACS~\cite{racs} applies RAID-like striping across cloud providers
+to reduce lock-in and the cost of switching. DepSky~\cite{depsky} builds dependable, confidential
+storage on a ``cloud-of-clouds'' using encryption, secret sharing and erasure codes with Byzantine
+quorums. NCCloud~\cite{nccloud} uses regenerating codes to cut the bandwidth needed to repair a
+failed cloud, and Scalia~\cite{scalia} adapts placement across providers to access patterns to
+reduce cost. Tahoe-LAFS~\cite{tahoe} encrypts and then erasure-codes files across storage servers,
+the same order we use, and Storj~\cite{storj} does so across a decentralised network of nodes.
+Large providers also erasure-code internally; Azure's Local Reconstruction Codes~\cite{azurelrc}
+reduce repair traffic within one provider.
+
+\textbf{Cryptographic building blocks.} We use AES-GCM~\cite{gcm} for authenticated encryption,
+Argon2id~\cite{argon2} to derive a key-encryption key from a passphrase, and HKDF~\cite{hkdf} for
+purpose-specific sub-keys. Encrypting a long stream as independently authenticated segments,
+with the segment index and a final-segment flag bound into each, follows the STREAM construction of
+Hoang et~al.~\cite{stream}, which prevents reordering and truncation.
+
+\textbf{Positioning.} The core ideas are established; our contribution is a lightweight, working
+implementation over everyday clouds (including free and student tiers), key-free self-repair, a
+\emph{soft} residency rule (at least $k$ shards in India rather than all data in one region), and a
+measured evaluation on real providers.
+
+\section{System Design}
+\subsection{Goals and Threat Model}
+The gateway must (G1) survive the complete loss of any one provider, (G2) ensure no provider can
+read stored data, (G3) detect any modification of stored data, and (G4) optionally keep sensitive
+files recoverable from Indian providers alone. Providers are honest-but-curious and may fail
+arbitrarily: they may lose, corrupt or withhold objects. The gateway and its metadata database are
+trusted; the master passphrase is known only to the administrator.
+
+\subsection{Architecture}
+Fig.~\ref{fig:arch} shows the gateway. Clients upload and download through a REST API or a web
+dashboard. Each upload passes through a pipeline: segmentation, encryption, erasure coding, and
+placement. Shards are stored on providers through adapters with a common interface
+(\texttt{put}, \texttt{get}, \texttt{head}, \texttt{delete}, \texttt{probe}, \texttt{list});
+one adapter speaks the S3 API (MinIO, Cloudflare R2, AWS) and one the Azure Blob API.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{architecture.png}
+\caption{SovereignStripe architecture. Files are segmented, encrypted, erasure-coded and placed
+with at most two shards of a segment per provider. Background workers repair and clean up.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Data Pipeline}
+\textbf{Segmentation.} Files are streamed in segments, never loaded whole. The segment size is
+size-adaptive: 4\,MiB by default and 16\,MiB above 64\,MiB. Every segment costs $k+m$ requests per
+provider round trip, and public clouds bill and add latency per request, so large files benefit
+from fewer, larger segments; small files gain nothing from smaller segments because a file below
+4\,MiB is already a single segment.
+
+\textbf{Envelope encryption.} Each file gets a random 256-bit data-encryption key (DEK) and a
+random 4-byte nonce prefix. Segment $i$ is encrypted with AES-256-GCM under the nonce
+$\textit{prefix}\,\|\,i$ (8 bytes, big-endian) and associated data
+$\textit{file\_id}\,\|\,i\,\|\,\textit{is\_last}$. Binding the index prevents reordering; binding
+the final-segment flag, which the reader derives from the segment's position rather than from
+stored data, prevents silent truncation. The DEK is wrapped (AES-GCM) with a key-encryption key
+(KEK) derived from the administrator's passphrase by Argon2id; only the wrapped DEK is stored and
+the KEK never leaves memory. All other keys (for content HMACs and for encrypting file names) are
+derived from the KEK with HKDF under distinct labels.
+
+\textbf{Encrypt, then erasure-code.} Each encrypted segment is coded with RS(4,2) into four data
+and two parity shards (zfec~\cite{rizzo1997}); any four rebuild the segment. Coding after
+encryption is essential: data shards of a systematic code are plain slices of the input, so coding
+first would hand readable fragments to providers. Every shard receives a SHA-256 fingerprint and a
+random object name, so providers learn nothing about file names or structure.
+
+\subsection{Placement and Residency Policies}
+At most $m=2$ shards of a segment are placed on any provider, so losing a whole provider removes
+at most two shards and leaves four (Fig.~\ref{fig:stripes}). Each file carries a residency policy:
+\emph{any}; \emph{recoverable in India}, which requires at least $k=4$ shards per segment on
+providers labelled as Indian; or \emph{India only}, which requires all six. Placement fills the
+Indian quota first and then spreads the remainder round-robin, so for protected files the four
+data shards are Indian. The same rule constrains re-routing and repair: while fewer than the quota
+of stored shards are in India, a shard may only move to an Indian provider. Policies that cannot be
+met by the configured providers are rejected before any data is stored.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{stripes.png}
+\caption{One segment as six shards, two per provider. Under the \emph{recoverable in India}
+policy the four data shards are on Indian providers, so the segment can be rebuilt in India alone.}
+\label{fig:stripes}
+\end{figure}
+
+\subsection{Consistency: Write-Ahead Metadata}
+A PostgreSQL database holds the shard map. Shard rows are inserted as \texttt{PENDING} before any
+upload, so a crash never leaves an object the database does not know about. A failed shard upload
+is retried and, if a provider has room under the cap, re-routed. A file becomes \texttt{ACTIVE}
+with 6/6 shards, \texttt{DEGRADED} with at least $k+1$ (repair queued), and is otherwise rolled
+back. Rows are deleted only after a provider confirms deletion; when it cannot, they remain for
+the garbage collector.
+
+\subsection{Reads, Repair and Clean-up}
+\textbf{Downloads} fetch $k$ shards in parallel, verify each fingerprint, decode, and decrypt; a
+failed fetch, hash mismatch or authentication failure makes the gateway fall back to the remaining
+shards and mark the bad shard \texttt{CORRUPT}. A \emph{latency-aware} variant ranks providers by
+an exponentially weighted moving average of their measured shard-fetch times, with stale estimates
+expiring so recovered providers are re-measured.
+
+\textbf{The scrubber} periodically checks that shards exist (quick) or match their fingerprints
+(deep) and rebuilds missing or corrupt ones. Repair needs \emph{no key}: verified shards are decoded
+to the segment's ciphertext and re-encoded, and each rebuilt shard must match its stored
+fingerprint before it is written. An unreachable provider is not treated as data loss.
+
+\textbf{The garbage collector} removes orphaned copies, leftovers of failed uploads and deletes,
+and uploads abandoned mid-way; an optional sweep deletes old bucket objects that no metadata row
+mentions.
+
+\section{Implementation}
+The gateway is written in Python (FastAPI, asyncio) with the \texttt{cryptography},
+\texttt{argon2-cffi} and \texttt{zfec} libraries, async SQLAlchemy on PostgreSQL, and APScheduler
+for the workers; a React dashboard visualises each file's shards as coloured stripes per segment.
+The deployment uses three providers: a local MinIO container (labelled India, on-premise),
+Microsoft Azure Blob Storage in India South Central (Hyderabad), and Cloudflare R2 (outside India),
+with least-privilege credentials scoped to one bucket or container. The test suite has
+\RESunitTests{} unit tests, including property-based tests of the cryptographic and erasure-coding
+layers, plus integration tests against real MinIO containers and Microsoft's Azurite emulator.
+
+Fig.~\ref{fig:consoles} shows what each provider actually stores: only objects with random
+hexadecimal names and shard-sized lengths, with no file names or readable content. The provider
+consoles also expose the real cost of the design: after all development and benchmark runs, the
+Cloudflare R2 bucket had served 146 write-class and 659 read-class operations, far inside its free
+monthly allowance of one million and ten million.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{cloud_consoles.png}
+\caption{Provider consoles during the evaluation: (a) Cloudflare R2 and (b) the local MinIO bucket
+hold only random-named shards; (c) Azure Blob Storage (India) traffic during the tests.}
+\label{fig:consoles}
+\end{figure*}
+
+\section{Experiments and Results}
+\subsection{Setup}
+All experiments ran from a single laptop on a home broadband connection; at benchmark time the
+median probe latency was \RESprobeLocal\,ms (local), \RESprobeAzure\,ms (Azure India) and
+\RESprobeRtwo\,ms (Cloudflare R2). We compare two configurations: \emph{local}, three MinIO
+containers on the same machine, and \emph{real}, the three-provider deployment above. Each
+experiment used a fresh database, random file contents, and two repetitions; the whole run took
+\RESminutes{} minutes. Because the connection's speed varied during the day, we report medians
+and treat small differences with caution.
+
+\subsection{Storage Overhead}
+Fig.~\ref{fig:overhead} compares the storage cost and failure tolerance of common schemes. RS(4,2)
+tolerates the loss of any two shards, and therefore of a whole provider holding two, at
+1.5$\times$, half the cost of three-way replication. Measured over our uploads, stored bytes divided
+by file bytes was \RESoverhead$\times$, the small excess over 1.5 coming from the 16-byte
+authentication tag per segment and coding padding.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{overhead.png}
+\caption{Storage overhead and number of shard losses tolerated per segment.}
+\label{fig:overhead}
+\end{figure}
+
+\subsection{Performance}
+Fig.~\ref{fig:size} shows upload and download time against file size. On local storage a 4\,MB file
+uploads in \RESlocalUpFour\,s and downloads in \RESlocalDownFour\,s; on the real providers this rises
+to \RESrealUpFour\,s and \RESrealDownFour\,s, and a 16\,MB file takes \RESrealUpSixteen\,s to upload
+and \RESrealDownSixteen\,s to download. Uploads are dominated by the connection's limited uplink:
+six shards, four of them to remote providers, are sent for every segment, while downloads need only
+four shards and can prefer the closest providers.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{size_vs_time.png}
+\caption{Median upload and download time against file size, local-only versus real clouds.}
+\label{fig:size}
+\end{figure}
+
+\subsection{Availability Under Provider Failure}
+To simulate the loss of a provider we restarted the gateway with that provider's credentials
+invalidated, so every request to it failed. Fig.~\ref{fig:avail} shows that a 4\,MB file under the
+\emph{recoverable in India} policy downloaded correctly with each provider unreachable in turn. The
+download took \RESavailNone\,s with all providers available and at most \RESavailWorst\,s with one
+unavailable. With Cloudflare R2 unreachable the file was rebuilt entirely from Indian providers,
+demonstrating goal G4.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{availability.png}
+\caption{Download time of a 4\,MB file with each provider made unreachable.}
+\label{fig:avail}
+\end{figure}
+
+\subsection{Self-Repair and Tamper Detection}
+On the local configuration we deleted every object stored on one provider, simulating a provider
+that returns empty after a failure. The scrubber detected the \RESrepairShards{} missing shards of a
+16\,MB file and rebuilt them in \RESrepairTime\,s without access to any key, after which the file
+downloaded correctly. We then overwrote one shard with random bytes. Downloads were unaffected,
+since only four of six shards are read and any damaged one is rejected by its fingerprint, and a deep
+scrub detected the corrupted shard and rebuilt it in 0.36\,s.
+
+\subsection{Latency-Aware Reads and Segment Size}
+With latency-aware reads disabled and enabled in alternating rounds, the median 4\,MB download took
+\RESlatOff\,s and \RESlatOn\,s (Fig.~\ref{fig:lat}): no improvement. When the providers
+are similarly fast, as during this run, ranking them gains nothing, and in an earlier run on the same
+link the gain was about 8\% with overlapping ranges; the technique matters when one provider is much
+slower than the others. An earlier measurement also showed that
+a provider's probe latency does not predict its transfer speed: Azure answered probes fastest but
+was slowest to deliver a shard, which is why the tracker learns from real fetch times. For an 8\,MB
+file, forcing 1, 4 and 16\,MiB segments required \RESsegOneReq, \RESsegFourReq{} and
+\RESsegSixteenReq{} shard uploads respectively (Fig.~\ref{fig:seg}): an eight-fold reduction in
+billed requests. Upload times were \RESsegOneUp\,s (1\,MiB), 13.4\,s (4\,MiB) and \RESsegSixteenUp\,s
+(16\,MiB); on our bandwidth-limited uplink the time is dominated by bytes rather than requests, so
+the benefit of larger segments here is mainly cost.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{latency_aware.png}
+\caption{4\,MB download time with latency-aware shard selection off and on.}
+\label{fig:lat}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{segment_size.png}
+\caption{Shard uploads and upload time for an 8\,MB file at three segment sizes.}
+\label{fig:seg}
+\end{figure}
+
+\section{Discussion}
+\subsection{Lessons From a Real Deployment}
+Moving from local containers to public clouds exposed problems that local testing hid. A health
+probe that asked whether the bucket exists failed against a least-privilege token; probing with a
+request for a non-existent object needs only object-level permission and still detects a wrong
+bucket. The student cloud subscription restricted deployments to a short list of regions, so the
+Indian region we planned for was unavailable; on free and student tiers the provider, not the
+user, decides where data may live, which matters for residency claims. The connection was
+strongly asymmetric at times, and a per-request timeout chosen for local containers caused uploads
+to fail until timeouts were made per provider. In a first benchmark attempt, one 16\,MB upload was
+rejected because both Azure shards of a segment failed: the gateway rolled it back rather than store an
+under-protected file, and the repeated run completed with \RESfailures{} failures. Upload time for the
+same 4\,MB file also varied from about 3\,s to 29\,s within an hour on the same link.
+
+\subsection{Security Analysis}
+A single provider holds two random-named shards of AES-256-GCM ciphertext per segment, which reveal
+neither content nor names, and two shards are insufficient to reconstruct the ciphertext. The
+metadata database holds only wrapped keys, fingerprints and encrypted names. Reading a file
+requires the passphrase, the database, and shards from at least two providers. File sizes remain
+observable through shard sizes; hiding them would require padding.
+
+\subsection{Limitations and Future Work}
+The metadata database is a single point of failure and should itself be backed up in encrypted,
+erasure-coded form. Residency labels describe provider regions and are not legal certification.
+Two simultaneous provider failures make affected segments unreadable until one returns, which a
+code such as RS(6,3) over more providers would tolerate. The prototype lacks user authentication
+and key rotation. Repair currently downloads four shards to rebuild one; locally repairable or
+regenerating codes~\cite{nccloud,azurelrc}, and choosing the cheapest providers to read from,
+would reduce repair cost.
+
+\section{Conclusion}
+SovereignStripe shows that ordinary storage providers, combined carefully, can be more available and
+more private than any one of them: by encrypting first, erasure-coding second, and never giving a
+provider more than two of six shards, it survives the loss of a whole provider at 1.5$\times$ storage
+while no provider holds readable data, and a simple placement rule keeps sensitive files
+recoverable within India. Running it on real public clouds showed that the hard problems lie as
+much in permissions, timeouts, regions and networks as in the algorithms.
+
+\section*{Acknowledgment}
+This work was carried out as part of the Experiential Learning programme (Cloud Computing,
+IS355TBD) at R V College of Engineering, Bengaluru.
+
+\begin{thebibliography}{99}
+\bibitem{dpdp} Ministry of Electronics and Information Technology, Government of India,
+``The Digital Personal Data Protection Act, 2023,'' 2023.
+\bibitem{reed1960} I. S. Reed and G. Solomon, ``Polynomial codes over certain finite fields,''
+\emph{J. Soc. Ind. Appl. Math.}, vol.~8, no.~2, pp. 300--304, 1960.
+\bibitem{plank1997} J. S. Plank, ``A tutorial on Reed-Solomon coding for fault-tolerance in
+RAID-like systems,'' \emph{Softw.: Pract. Exper.}, vol.~27, no.~9, pp. 995--1012, 1997.
+\bibitem{racs} H. Abu-Libdeh, L. Princehouse, and H. Weatherspoon, ``RACS: A case for cloud storage
+diversity,'' in \emph{Proc. 1st ACM Symp. Cloud Computing (SoCC)}, 2010, pp. 229--240.
+\bibitem{depsky} A. Bessani, M. Correia, B. Quaresma, F. Andr\'e, and P. Sousa, ``DepSky: Dependable
+and secure storage in a cloud-of-clouds,'' in \emph{Proc. 6th ACM EuroSys}, 2011, pp. 31--46.
+\bibitem{nccloud} Y. Hu, H. C. H. Chen, P. P. C. Lee, and Y. Tang, ``NCCloud: Applying network coding
+for the storage repair in a cloud-of-clouds,'' in \emph{Proc. USENIX FAST}, 2012.
+\bibitem{scalia} T. G. Papaioannou, N. Bonvin, and K. Aberer, ``Scalia: An adaptive scheme for
+efficient multi-cloud storage,'' in \emph{Proc. Int. Conf. High Performance Computing, Networking,
+Storage and Analysis (SC)}, 2012.
+\bibitem{tahoe} Z. Wilcox-O'Hearn and B. Warner, ``Tahoe: The least-authority filesystem,'' in
+\emph{Proc. 4th ACM Int. Workshop Storage Security and Survivability (StorageSS)}, 2008, pp. 21--26.
+\bibitem{storj} Storj Labs, ``Storj: A decentralized cloud storage network framework,''
+white paper, v3.0, 2018.
+\bibitem{azurelrc} C. Huang, H. Simitci, Y. Xu, A. Ogus, B. Calder, P. Gopalan, J. Li, and
+S. Yekhanin, ``Erasure coding in Windows Azure Storage,'' in \emph{Proc. USENIX ATC}, 2012.
+\bibitem{gcm} M. Dworkin, ``Recommendation for block cipher modes of operation: Galois/Counter Mode
+(GCM) and GMAC,'' NIST SP 800-38D, 2007.
+\bibitem{argon2} A. Biryukov, D. Dinu, D. Khovratovich, and S. Josefsson, ``Argon2 memory-hard
+function for password hashing and proof-of-work applications,'' RFC 9106, IETF, 2021.
+\bibitem{hkdf} H. Krawczyk and P. Eronen, ``HMAC-based extract-and-expand key derivation function
+(HKDF),'' RFC 5869, IETF, 2010.
+\bibitem{stream} V. T. Hoang, R. Reyhanitabar, P. Rogaway, and D. Viz\'ar, ``Online
+authenticated-encryption and its nonce-reuse misuse-resistance,'' in \emph{Advances in
+Cryptology -- CRYPTO 2015}, LNCS 9215, 2015, pp. 493--517.
+\bibitem{rizzo1997} L. Rizzo, ``Effective erasure codes for reliable computer communication
+protocols,'' \emph{ACM SIGCOMM Comput. Commun. Rev.}, vol.~27, no.~2, pp. 24--36, 1997.
+\end{thebibliography}
+
+\end{document}

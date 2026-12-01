@@ -1,0 +1,9 @@
+provider_down,rep,ok,download_s
+none,0,True,1.33
+none,1,True,1.76
+minio-in-1,0,True,3.312
+minio-in-1,1,True,1.736
+azure-india,0,True,1.957
+azure-india,1,True,0.817
+r2,0,True,1.388
+r2,1,True,2.099

@@ -1,0 +1,9 @@
+latency_aware,round,i,ok,download_s
+false,0,0,True,0.788
+false,0,1,True,0.928
+true,0,0,True,1.071
+true,0,1,True,0.995
+false,1,0,True,0.943
+false,1,1,True,0.999
+true,1,0,True,1.085
+true,1,1,True,1.029

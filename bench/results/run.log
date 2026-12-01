@@ -1,0 +1,38 @@
+﻿[21:19:52] probe medians: {'minio-in-1': 8.7, 'azure-india': 141.0, 'r2': 140.8}
+[21:19:57] size local 1 MB rep 0: up 0.3s down 0.1s ok=True
+[21:19:57] size local 1 MB rep 1: up 0.1s down 0.1s ok=True
+[21:19:58] size local 4 MB rep 0: up 0.3s down 0.1s ok=True
+[21:19:58] size local 4 MB rep 1: up 0.3s down 0.1s ok=True
+[21:19:59] size local 16 MB rep 0: up 1.0s down 0.4s ok=True
+[21:20:01] size local 16 MB rep 1: up 0.9s down 0.5s ok=True
+[21:20:16] size real 1 MB rep 0: up 6.4s down 0.6s ok=True
+[21:20:22] size real 1 MB rep 1: up 5.7s down 0.8s ok=True
+[21:20:43] size real 4 MB rep 0: up 18.7s down 1.7s ok=True
+[21:21:13] size real 4 MB rep 1: up 28.9s down 1.4s ok=True
+[21:22:34] size real 16 MB rep 0: up 73.0s down 7.8s ok=True
+[21:23:39] size real 16 MB rep 1: up 60.3s down 4.8s ok=True
+[21:23:43] wrote size_vs_time.csv (12 rows)
+[21:23:43] wrote storage_overhead.csv (3 rows)
+[21:23:51] repair rep 0: lost 8, repaired 8 in 1.18s
+[21:23:54] repair rep 1: lost 8, repaired 8 in 1.37s
+[21:23:55] tamper: download ok=True, shard flagged STORED
+[21:23:58] wrote repair_tamper.csv (3 rows)
+[21:24:22] availability down=none: ok=True 1.3s
+[21:24:24] availability down=none: ok=True 1.8s
+[21:24:31] availability down=minio-in-1: ok=True 3.3s
+[21:24:33] availability down=minio-in-1: ok=True 1.7s
+[21:24:39] availability down=azure-india: ok=True 2.0s
+[21:24:39] availability down=azure-india: ok=True 0.8s
+[21:24:45] availability down=r2: ok=True 1.4s
+[21:24:47] availability down=r2: ok=True 2.1s
+[21:24:54] wrote availability.csv (8 rows)
+[21:25:26] latency-aware=false round 0: [0.788, 0.928] read_ms={'minio-in-1': 85.57209331246382, 'azure-india': 1498.8924940055583, 'r2': 1148.3501539987628}
+[21:25:34] latency-aware=true round 0: [1.071, 0.995] read_ms={'minio-in-1': 94.5023721216025, 'azure-india': 1468.2294999947771, 'r2': 855.6180639637342}
+[21:25:41] latency-aware=false round 1: [0.943, 0.999] read_ms={'minio-in-1': 104.62065063714776, 'azure-india': 1277.8791840048505, 'r2': 1024.225682989927}
+[21:25:49] latency-aware=true round 1: [1.085, 1.029] read_ms={'minio-in-1': 94.39310963045222, 'azure-india': 1954.7351000073832, 'r2': 1078.5914270101841}
+[21:25:56] wrote latency_aware.csv (8 rows)
+[21:26:23] segment 1 MB: 8 segments, up 20.3s down 3.2s
+[21:26:45] segment 4 MB: 2 segments, up 13.4s down 2.0s
+[21:27:12] segment 16 MB: 1 segments, up 18.3s down 1.7s
+[21:27:15] wrote segment_size.csv (3 rows)
+[21:27:15] done in 7.5 min

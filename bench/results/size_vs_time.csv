@@ -1,0 +1,13 @@
+config,size_mb,rep,upload_s,download_s,ok,segments,shard_requests_upload
+local,1,0,0.323,0.088,True,1,6
+local,1,1,0.143,0.068,True,1,6
+local,4,0,0.289,0.122,True,1,6
+local,4,1,0.27,0.136,True,1,6
+local,16,0,0.962,0.375,True,4,24
+local,16,1,0.931,0.483,True,4,24
+real,1,0,6.401,0.646,True,1,6
+real,1,1,5.738,0.77,True,1,6
+real,4,0,18.669,1.715,True,1,6
+real,4,1,28.886,1.397,True,1,6
+real,16,0,73.038,7.84,True,4,24
+real,16,1,60.256,4.756,True,4,24

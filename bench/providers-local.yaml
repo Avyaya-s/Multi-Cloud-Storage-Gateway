@@ -1,0 +1,9 @@
+# Baseline for benchmarks: three local MinIO containers (no internet), own bucket so benchmark
+# objects never mix with real data. Used via PROVIDERS_CONFIG by bench/run_bench.py.
+providers:
+  - {name: minio-in-1, type: s3, endpoint: "http://127.0.0.1:9010", bucket: ss-bench, jurisdiction: IN,
+     access_key_env: MINIO_ROOT_USER, secret_key_env: MINIO_ROOT_PASSWORD}
+  - {name: minio-in-2, type: s3, endpoint: "http://127.0.0.1:9020", bucket: ss-bench, jurisdiction: IN,
+     access_key_env: MINIO_ROOT_USER, secret_key_env: MINIO_ROOT_PASSWORD}
+  - {name: minio-abroad, type: s3, endpoint: "http://127.0.0.1:9030", bucket: ss-bench, jurisdiction: NON_IN,
+     access_key_env: MINIO_ROOT_USER, secret_key_env: MINIO_ROOT_PASSWORD}

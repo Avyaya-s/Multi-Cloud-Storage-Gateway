@@ -1,0 +1,4 @@
+test,rep,shards_lost,repaired,seconds,ok_after
+repair_after_cloud_wipe,0,8,8,1.176,True
+repair_after_cloud_wipe,1,8,8,1.369,True
+tamper_detected_by_deep_scrub,0,1,1,0.358,True

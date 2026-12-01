@@ -1,0 +1,10 @@
+{
+  "started": "2026-12-01T21:19:42",
+  "probe_median_ms": {
+    "minio-in-1": 8.7,
+    "azure-india": 141.0,
+    "r2": 140.8
+  },
+  "upload_failures": 0,
+  "minutes": 7.5
+}
